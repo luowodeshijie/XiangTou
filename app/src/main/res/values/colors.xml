@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <color name="bg">#FFF2F2F7</color>
+    <color name="bg_2">#FFFFFFFF</color>
+    <color name="surface">#CCFFFFFF</color>
+    <color name="surface_2">#E6FFFFFF</color>
+    <color name="stroke">#293C3C43</color>
+    <color name="accent">#FF007AFF</color>
+    <color name="accent_2">#FF5856D6</color>
+    <color name="text">#FF000000</color>
+    <color name="text_secondary">#993C3C43</color>
+    <color name="text_tertiary">#4D3C3C43</color>
+    <color name="muted">#FF8E8E93</color>
+    <color name="muted_strong">#FF636366</color>
+    <color name="seekbar_track">#78788033</color>
+    <color name="divider">#493C3C43</color>
+    <color name="nav_bar">#00000000</color>
+    <color name="ok">#FF34C759</color>
+    <color name="warn">#FFFF9500</color>
+    <color name="err">#FFFF3B30</color>
+    <color name="control_bg">#FFF2F2F7</color>
+    <color name="segment_selected_start">#FF0066D6</color>
+    <color name="segment_selected_end">#FF0047B0</color>
+    <color name="segment_selected_stroke">#80FFFFFF</color>
+    <color name="segment_selected_text">#FFFFFFFF</color>
+    <color name="segment_text_unselected">#C73C3C43</color>
+    <color name="segment_track">#0F000000</color>
+    <color name="segment_track_stroke">#1F000000</color>
+</resources>

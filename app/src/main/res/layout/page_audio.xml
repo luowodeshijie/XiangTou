@@ -1,0 +1,721 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/audio_page"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/transparent"
+    android:visibility="gone">
+
+<ScrollView
+        android:id="@+id/audio_scroll"
+        android:clipToPadding="false"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="20dp"
+            android:paddingTop="64dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="132dp">
+
+            <TextView
+                style="@style/SectionLabel"
+                android:text="声音" />
+
+            <com.shengqiong.glow.glass.GlassSwitch
+                android:id="@+id/chk_glow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_liquid_tile"
+                android:fontFamily="@font/noto_sans_sc_bold"
+                android:gravity="start|center_vertical"
+                android:minHeight="52dp"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="64dp"
+                android:paddingBottom="8dp"
+                android:text="声音光晕"
+                android:textColor="@color/text"
+                android:textSize="14sp" />
+
+            <com.shengqiong.glow.glass.GlassSwitch
+                android:id="@+id/chk_notification_volume"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_liquid_tile"
+                android:fontFamily="@font/noto_sans_sc_bold"
+                android:gravity="start|center_vertical"
+                android:minHeight="52dp"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="64dp"
+                android:paddingBottom="8dp"
+                android:text="在通知中心控制音量"
+                android:textColor="@color/text"
+                android:textSize="14sp" />
+
+            <com.shengqiong.glow.glass.GlassSwitch
+                android:id="@+id/chk_volume_keys"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/bg_liquid_tile"
+                android:fontFamily="@font/noto_sans_sc_bold"
+                android:gravity="start|center_vertical"
+                android:minHeight="52dp"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="64dp"
+                android:paddingBottom="8dp"
+                android:text="投送时使用音量键调节音量"
+                android:textColor="@color/text"
+                android:textSize="14sp" />
+
+            <com.shengqiong.glow.glass.GlassSwitch
+                android:id="@+id/chk_alac_compression"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_liquid_tile"
+                android:fontFamily="@font/noto_sans_sc_bold"
+                android:gravity="start|center_vertical"
+                android:minHeight="52dp"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="64dp"
+                android:paddingBottom="8dp"
+                android:text="ALAC 极致压缩"
+                android:textColor="@color/text"
+                android:textSize="14sp" />
+
+            <com.shengqiong.glow.glass.GlassSwitch
+                android:id="@+id/chk_stereo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_liquid_tile"
+                android:drawableStart="@drawable/ic_homepod_glyph"
+                android:drawablePadding="10dp"
+                android:drawableTint="@color/text"
+                android:fontFamily="@font/noto_sans_sc_bold"
+                android:gravity="start|center_vertical"
+                android:minHeight="52dp"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="64dp"
+                android:paddingBottom="8dp"
+                android:text="左右声道分离"
+                android:textColor="@color/text"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <com.shengqiong.glow.glass.GlassSwitch
+                android:id="@+id/chk_panorama"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_liquid_tile"
+                android:fontFamily="@font/noto_sans_sc_bold"
+                android:gravity="start|center_vertical"
+                android:minHeight="52dp"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="64dp"
+                android:paddingBottom="8dp"
+                android:text="全景声 · 前左 / 前右 / 后左 / 后右（4 台）"
+                android:textColor="@color/text"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <com.shengqiong.glow.glass.GlassCard
+                android:id="@+id/audio_route_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="26dp"
+                android:background="@drawable/bg_liquid_card"
+                android:clipToOutline="true">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="28dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="26dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/audio_left_column"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:background="@drawable/bg_badge_light"
+                            android:fontFamily="@font/noto_sans_sc_bold"
+                            android:gravity="center"
+                            android:text="L"
+                            android:textColor="@color/text"
+                            android:textSize="12sp" />
+
+                        <ImageView
+                            android:id="@+id/audio_left_icon"
+                            android:layout_width="94dp"
+                            android:layout_height="104dp"
+                            android:layout_marginTop="12dp"
+                            android:contentDescription="@null"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/homepod_glyph"
+                            android:tint="@color/text"
+                             />
+
+                        <TextView
+                            android:id="@+id/audio_left_name"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:text="HomePod"
+                            android:textColor="@color/muted"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/audio_left_model"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:text="HomePod"
+                            android:textColor="@color/muted_strong"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+
+                    <com.shengqiong.glow.glass.GlassButton
+                        android:id="@+id/audio_swap"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
+                        android:contentDescription="交换左右声道"
+                        android:elevation="6dp"
+                        android:padding="16dp"
+                        android:src="@drawable/ic_swap"
+                        android:tint="#FFFFFFFF" />
+
+                    <LinearLayout
+                        android:id="@+id/audio_right_column"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:background="@drawable/bg_badge_light"
+                            android:fontFamily="@font/noto_sans_sc_bold"
+                            android:gravity="center"
+                            android:text="R"
+                            android:textColor="@color/text"
+                            android:textSize="12sp" />
+
+                        <ImageView
+                            android:id="@+id/audio_right_icon"
+                            android:layout_width="94dp"
+                            android:layout_height="104dp"
+                            android:layout_marginTop="12dp"
+                            android:contentDescription="@null"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/homepod_glyph"
+                            android:tint="@color/text"
+                             />
+
+                        <TextView
+                            android:id="@+id/audio_right_name"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:text="HomePod"
+                            android:textColor="@color/muted"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/audio_right_model"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:maxLines="1"
+                            android:text="HomePod"
+                            android:textColor="@color/muted_strong"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+                </LinearLayout>
+                </LinearLayout>
+            </com.shengqiong.glow.glass.GlassCard>
+
+            <com.shengqiong.glow.glass.GlassCard
+                android:id="@+id/audio_volume_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:clipToOutline="true">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="14dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/noto_sans_sc_bold"
+                            android:text="音量控制"
+                            android:textColor="@color/text"
+                            android:textSize="16sp" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:id="@+id/audio_master_pct"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/noto_sans_sc_bold"
+                            android:text="70%"
+                            android:textColor="@color/accent"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:alpha="0.7"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_volume"
+                            android:tint="@color/text" />
+
+                        <com.shengqiong.glow.glass.LiquidGlassSeekBar
+                            android:id="@+id/audio_master_volume"
+                            android:layout_width="0dp"
+                            android:layout_height="30dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1"
+                            android:max="100"
+                            android:progress="70"
+                            android:progressBackgroundTint="@color/seekbar_track"
+                            android:progressTint="#FF0A84FF"
+                            android:splitTrack="false"
+                            android:thumbTint="#FF0A84FF" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:text="全部"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/audio_device_volume_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:orientation="vertical" />
+
+                    <LinearLayout
+                        android:id="@+id/audio_volume_link"
+                        android:layout_width="match_parent"
+                        android:layout_height="36dp"
+                        android:layout_marginTop="2dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="主从音量"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/audio_volume_link_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="同步"
+                            android:textColor="@color/accent"
+                            android:textSize="11sp" />
+
+                        <ImageView
+                            android:layout_width="12dp"
+                            android:layout_height="12dp"
+                            android:layout_marginStart="4dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_chevron"
+                            android:tint="@color/text_tertiary" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.shengqiong.glow.glass.GlassCard>
+
+            <com.shengqiong.glow.glass.GlassCard
+                android:id="@+id/audio_delay_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:clipToOutline="true">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="10dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/noto_sans_sc_bold"
+                            android:text="播放延迟"
+                            android:textColor="@color/text"
+                            android:textSize="16sp" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:id="@+id/audio_delay_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/noto_sans_sc_bold"
+                            android:text="2.0 秒"
+                            android:textColor="@color/accent"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <com.shengqiong.glow.glass.LiquidSegmentedControl
+                        android:id="@+id/audio_cast_mode"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="8dp"
+                        android:contentDescription="投送模式：原生、弱网、性能，三选一" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="额外缓冲"
+                        android:textColor="@color/muted_strong"
+                        android:textSize="10sp" />
+
+                    <com.shengqiong.glow.glass.LiquidGlassSeekBar
+                        android:id="@+id/audio_delay_seek"
+                        android:layout_width="match_parent"
+                        android:layout_height="32dp"
+                        android:layout_marginTop="4dp"
+                        android:contentDescription="额外播放延迟，每档 0.5 秒"
+                        android:max="20"
+                        android:progress="5"
+                        android:progressBackgroundTint="@color/seekbar_track"
+                        android:progressTint="#FF0A84FF"
+                        android:splitTrack="false"
+                        android:thumbTint="#FF0A84FF" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0 秒"
+                            android:textColor="@color/muted_strong"
+                            android:textSize="10sp" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="10 秒"
+                            android:textColor="@color/muted_strong"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+
+                    <com.shengqiong.glow.glass.GlassSwitch
+                        android:id="@+id/chk_auto_sync"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/bg_liquid_tile"
+                        android:fontFamily="@font/noto_sans_sc_bold"
+                        android:gravity="start|center_vertical"
+                        android:minHeight="48dp"
+                        android:paddingStart="16dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="64dp"
+                        android:paddingBottom="8dp"
+                        android:text="自动同步补偿（多设备）"
+                        android:textColor="@color/text"
+                        android:textSize="14sp" />
+
+                    <LinearLayout
+                        android:id="@+id/audio_latency_row"
+                        android:layout_width="match_parent"
+                        android:layout_height="36dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="同步状态"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/audio_latency_stats"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="投送后显示"
+                            android:textColor="@color/accent"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.shengqiong.glow.glass.GlassCard>
+
+            <com.shengqiong.glow.glass.GlassCard
+                android:id="@+id/audio_channel_delay_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:clipToOutline="true"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="10dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/noto_sans_sc_bold"
+                            android:text="左右声道时延"
+                            android:textColor="@color/text"
+                            android:textSize="16sp" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:id="@+id/audio_channel_delay_value"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/noto_sans_sc_bold"
+                            android:text="0.000 秒"
+                            android:textColor="@color/accent"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <com.shengqiong.glow.glass.LiquidGlassSeekBar
+                        android:id="@+id/audio_channel_delay_seek"
+                        android:layout_width="match_parent"
+                        android:layout_height="32dp"
+                        android:layout_marginTop="4dp"
+                        android:contentDescription="左右声道时延"
+                        android:max="2000"
+                        android:progress="1000"
+                        android:progressBackgroundTint="@color/seekbar_track"
+                        android:progressTint="#FF0A84FF"
+                        android:splitTrack="false"
+                        android:thumbTint="#FF0A84FF" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="左 +1.0 秒"
+                            android:textColor="@color/muted_strong"
+                            android:textSize="10sp" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_badge_light"
+                            android:fontFamily="@font/noto_sans_sc_bold"
+                            android:paddingStart="8dp"
+                            android:paddingTop="3dp"
+                            android:paddingEnd="8dp"
+                            android:paddingBottom="3dp"
+                            android:text="0"
+                            android:textColor="@color/accent"
+                            android:textSize="9sp" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="右 +1.0 秒"
+                            android:textColor="@color/muted_strong"
+                            android:textSize="10sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.shengqiong.glow.glass.GlassCard>
+
+            <TextView
+                android:id="@+id/audio_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:textColor="@color/muted"
+                android:textSize="11sp" />
+
+            <com.shengqiong.glow.glass.GlassCard
+                android:id="@+id/audio_experimental_entry"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:clickable="true"
+                android:clipToOutline="true"
+                android:focusable="true"
+                android:foreground="?android:attr/selectableItemBackground">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingTop="15dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="15dp">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_glow"
+                        android:tint="@color/warn" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/noto_sans_sc_bold"
+                            android:text="实验性功能"
+                            android:textColor="@color/text"
+                            android:textSize="15sp" />
+
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_chevron"
+                        android:tint="@color/text_tertiary" />
+                </LinearLayout>
+            </com.shengqiong.glow.glass.GlassCard>
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>
