@@ -1,30 +1,4 @@
-/*
- * Copyright (c) 2011 Apple Inc. All rights reserved.
- *
- * @APPLE_APACHE_LICENSE_HEADER_START@
- * 
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- * 
- *     http://www.apache.org/licenses/LICENSE-2.0
- * 
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- * 
- * @APPLE_APACHE_LICENSE_HEADER_END@
- */
 
-/*
-	File:		ag_enc.c
-	
-	Contains:   Adaptive Golomb encode routines.
-
-	Copyright:	(c) 2001-2011 Apple, Inc.
-*/
 
 #include "aglib.h"
 #include "ALACBitUtilities.h"
@@ -54,12 +28,6 @@
 #define ALWAYS_INLINE
 #endif
 
-/*
- * Adaptive Golomb parameter setup.
- * These two functions are declared in aglib.h and used by ALACEncoder.cpp, but were missing
- * from this copy of ag_enc.c. Without them libalac.so has unresolved symbols, System.loadLibrary
- * fails, and AlacCodec silently falls back to uncompressed L16.
- */
 void set_ag_params( AGParamRecPtr params, uint32_t m, uint32_t p, uint32_t k, uint32_t f, uint32_t s, uint32_t maxrun )
 {
 	params->mb = params->mb0 = m;
@@ -77,14 +45,6 @@ void set_standard_ag_params( AGParamRecPtr params, uint32_t fullwidth, uint32_t 
 	set_ag_params( params, MB0, PB0, KB0, fullwidth, sectorwidth, MAX_RUN_DEFAULT );
 }
 
-
-/*	And on the subject of the CodeWarrior x86 compiler and inlining, I reworked a lot of this
-	to help the compiler out.   In many cases this required manual inlining or a macro.  Sorry
-	if it is ugly but the performance gains are well worth it.
-	- WSK 5/19/04
-*/
-
-// note: implementing this with some kind of "count leading zeros" assembly is a big performance win
 static inline int32_t lead( int32_t m )
 {
 	long j;
@@ -113,19 +73,19 @@ static inline int32_t ALWAYS_INLINE lg3a( int32_t x)
 
 static inline int32_t ALWAYS_INLINE abs_func( int32_t a )
 {
-	// note: the CW PPC intrinsic __abs() turns into these instructions so no need to try and use it
+
 	int32_t isneg  = a >> 31;
 	int32_t xorval = a ^ isneg;
 	int32_t result = xorval-isneg;
-	
-	return result;	
+
+	return result;
 }
 
 static inline uint32_t ALWAYS_INLINE read32bit( uint8_t * buffer )
 {
-	// embedded CPUs typically can't read unaligned 32-bit words so just read the bytes
+
 	uint32_t		value;
-	
+
 	value = ((uint32_t)buffer[0] << 24) | ((uint32_t)buffer[1] << 16) |
 			 ((uint32_t)buffer[2] << 8) | (uint32_t)buffer[3];
 	return value;
@@ -141,8 +101,6 @@ static inline int32_t dyn_code(int32_t m, int32_t k, int32_t n, uint32_t *outNum
 	uint32_t	numBits;
 	uint32_t	value;
 
-	//Assert( n >= 0 );
-
 	div = n/m;
 
 	if(div >= MAX_PREFIX_16)
@@ -157,19 +115,17 @@ static inline int32_t dyn_code(int32_t m, int32_t k, int32_t n, uint32_t *outNum
 		numBits = div + k + 1 - de;
 		value = (((1<<div)-1)<<(numBits-div)) + mod + 1 - de;
 
-		// if coding this way is bigger than doing escape, then do escape
 		if (numBits > MAX_PREFIX_16 + MAX_DATATYPE_BITS_16)
 		{
 		    numBits = MAX_PREFIX_16 + MAX_DATATYPE_BITS_16;
-		    value = (((1<<MAX_PREFIX_16)-1)<<MAX_DATATYPE_BITS_16) + n;            
+		    value = (((1<<MAX_PREFIX_16)-1)<<MAX_DATATYPE_BITS_16) + n;
 		}
 	}
-	
+
 	*outNumBits = numBits;
 
 	return (int32_t) value;
 }
-
 
 static inline int32_t dyn_code_32bit(int32_t maxbits, uint32_t m, uint32_t k, uint32_t n, uint32_t *outNumBits, uint32_t *outValue, uint32_t *overflow, uint32_t *overflowbits)
 {
@@ -186,7 +142,7 @@ static inline int32_t dyn_code_32bit(int32_t maxbits, uint32_t m, uint32_t k, ui
 
 		de = (mod == 0);
 		numBits = div + k + 1 - de;
-		value = (((1<<div)-1)<<(numBits-div)) + mod + 1 - de;		
+		value = (((1<<div)-1)<<(numBits-div)) + mod + 1 - de;
 		if (numBits > 25)
 			goto codeasescape;
 	}
@@ -199,13 +155,12 @@ codeasescape:
 		*overflowbits = maxbits;
 		didOverflow = 1;
 	}
-	
+
 	*outNumBits = numBits;
 	*outValue = value;
 
 	return didOverflow;
 }
-
 
 static inline void ALWAYS_INLINE dyn_jam_noDeref(unsigned char *out, uint32_t bitPos, uint32_t numBits, uint32_t value)
 {
@@ -214,22 +169,19 @@ static inline void ALWAYS_INLINE dyn_jam_noDeref(unsigned char *out, uint32_t bi
 	uint32_t	curr;
 	uint32_t	shift;
 
-	//Assert( numBits <= 32 );
-
 	curr = *i;
 	curr = Swap32NtoB( curr );
 
 	shift = 32 - (bitPos & 7) - numBits;
 
-	mask = ~0u >> (32 - numBits);		// mask must be created in two steps to avoid compiler sequencing ambiguity
+	mask = ~0u >> (32 - numBits);
 	mask <<= shift;
 
 	value  = (value << shift) & mask;
 	value |= curr & ~mask;
-	
+
 	*i = Swap32BtoN( value );
 }
-
 
 static inline void ALWAYS_INLINE dyn_jam_noDeref_large(unsigned char *out, uint32_t bitPos, uint32_t numBits, uint32_t value)
 {
@@ -238,8 +190,6 @@ static inline void ALWAYS_INLINE dyn_jam_noDeref_large(unsigned char *out, uint3
 	uint32_t	curr;
 	uint32_t	mask;
 	int32_t			shiftvalue = (32 - (bitPos&7) - numBits);
-	
-	//Assert(numBits <= 32);
 
 	curr = *i;
 	curr = Swap32NtoB( curr );
@@ -260,15 +210,14 @@ static inline void ALWAYS_INLINE dyn_jam_noDeref_large(unsigned char *out, uint3
 	else
 	{
 		mask = ~0u >> (32 - numBits);
-		mask <<= shiftvalue;			// mask must be created in two steps to avoid compiler sequencing ambiguity
+		mask <<= shiftvalue;
 
 		w  = (value << shiftvalue) & mask;
 		w |= curr & ~mask;
 	}
-	
+
 	*i = Swap32BtoN( w );
 }
-
 
 int32_t dyn_comp( AGParamRecPtr params, int32_t * pc, BitBuffer * bitstream, int32_t numSamples, int32_t bitSize, uint32_t * outNumBits )
 {
@@ -281,7 +230,6 @@ int32_t dyn_comp( AGParamRecPtr params, int32_t * pc, BitBuffer * bitstream, int
 	uint32_t		overflow, overflowbits;
     int32_t					status;
 
-    // shadow the variables in params so there's not the dereferencing overhead
     uint32_t		mb, pb, kb, wb;
     int32_t					rowPos = 0;
     int32_t					rowSize = params->sw;
@@ -318,13 +266,12 @@ int32_t dyn_comp( AGParamRecPtr params, int32_t * pc, BitBuffer * bitstream, int
         rowPos++;
 
         n = (abs_func(del) << 1) - ((del >> 31) & 1) - zmode;
-		//Assert( 32-lead(n) <= bitSize );
 
 		if ( dyn_code_32bit(bitSize, m, k, n, &numBits, &value, &overflow, &overflowbits) )
 		{
 			dyn_jam_noDeref(out, bitPos, numBits, value);
-			bitPos += numBits;			
-			dyn_jam_noDeref_large(out, bitPos, overflowbits, overflow);			
+			bitPos += numBits;
+			dyn_jam_noDeref_large(out, bitPos, overflowbits, overflow);
 			bitPos += overflowbits;
 		}
 		else
@@ -332,7 +279,7 @@ int32_t dyn_comp( AGParamRecPtr params, int32_t * pc, BitBuffer * bitstream, int
 			dyn_jam_noDeref(out, bitPos, numBits, value);
 			bitPos += numBits;
 		}
-      
+
         c++;
         if ( rowPos >= rowSize)
         {
@@ -342,7 +289,6 @@ int32_t dyn_comp( AGParamRecPtr params, int32_t * pc, BitBuffer * bitstream, int
 
         mb = pb * (n + zmode) + mb - ((pb *mb)>>QBSHIFT);
 
-		// update mean tracking if it's overflowed
 		if (n > N_MAX_MEAN_CLAMP)
 			mb = N_MEAN_CLAMP_VAL;
 
@@ -357,7 +303,7 @@ int32_t dyn_comp( AGParamRecPtr params, int32_t * pc, BitBuffer * bitstream, int
 
             while(c<numSamples && *inPtr == 0)
             {
-            	/* Take care of wrap-around globals. */
+
                 ++inPtr;
                 ++nz;
                 ++c;

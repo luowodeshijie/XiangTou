@@ -12,9 +12,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 OUT="$ROOT/build"
 APK_NAME="${APK_NAME:-XiangTou.apk}"
+VERSION_CODE="${VERSION_CODE:-37}"
+VERSION_NAME="${VERSION_NAME:-1.4.0}"
 KOTLIN_SRC="$ROOT/app/src/main/java/com/shengqiong/glow/airplay"
 KOTLIN_OUT="$OUT/kotlin"
 KOTLIN_STDLIB="$ROOT/tools/lib/kotlin-stdlib.jar"
+SHIZUKU_LIB="$ROOT/tools/lib/shizuku"
+SHIZUKU_CLASSPATH="$SHIZUKU_LIB/shizuku-api-13.1.5.jar:$SHIZUKU_LIB/shizuku-aidl-13.1.5.jar:$SHIZUKU_LIB/shizuku-shared-13.1.5.jar:$SHIZUKU_LIB/shizuku-provider-13.1.5.jar:$SHIZUKU_LIB/shizuku-annotation-1.7.1.jar"
 KOTLINC="${KOTLINC:-/tmp/kotlinc/bin/kotlinc}"
 
 rm -rf "$OUT"
@@ -32,8 +36,8 @@ echo "==> aapt2 link"
   --custom-package com.shengqiong.glow \
   --min-sdk-version 29 \
   --target-sdk-version 36 \
-  --version-code 31 \
-  --version-name 1.3.0 \
+  --version-code "$VERSION_CODE" \
+  --version-name "$VERSION_NAME" \
   --exclude-sources \
   "$OUT/res.zip"
 
@@ -50,12 +54,15 @@ echo "==> javac"
 find "$ROOT/app/src/main/java" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 javac -g:none -encoding UTF-8 -source 8 -target 8 -Xlint:-options \
   -bootclasspath "$PLATFORM:$BT/core-lambda-stubs.jar" \
-  -classpath "$PLATFORM:$KOTLIN_OUT:$KOTLIN_STDLIB" \
+  -classpath "$PLATFORM:$KOTLIN_OUT:$KOTLIN_STDLIB:$SHIZUKU_CLASSPATH" \
   -d "$OUT/classes" @"$OUT/sources.txt"
 
 echo "==> dex"
 find "$OUT/classes" "$KOTLIN_OUT" -name '*.class' > "$OUT/classes.txt"
 echo "$KOTLIN_STDLIB" >> "$OUT/classes.txt"
+for jar in "$SHIZUKU_LIB"/*.jar; do
+  echo "$jar" >> "$OUT/classes.txt"
+done
 "$BT/d8" --release --min-api 29 --lib "$PLATFORM" \
   --output "$OUT/dex" @"$OUT/classes.txt"
 echo "==> package"

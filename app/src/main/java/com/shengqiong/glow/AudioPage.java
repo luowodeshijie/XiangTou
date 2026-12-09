@@ -79,6 +79,7 @@ public final class AudioPage {
     private final LiquidGlassSeekBar delaySeek;
     private final TextView delayValue;
     private final TextView latencyStats;
+    private final TextView currentLatency;
     private final Handler latencyHandler;
     private final Runnable latencyTicker;
     private final LiquidGlassSeekBar channelDelaySeek;
@@ -125,6 +126,7 @@ public final class AudioPage {
         delaySeek = root.findViewById(R.id.audio_delay_seek);
         delayValue = root.findViewById(R.id.audio_delay_value);
         latencyStats = root.findViewById(R.id.audio_latency_stats);
+        currentLatency = root.findViewById(R.id.audio_current_latency);
         latencyHandler = new Handler(Looper.getMainLooper());
         latencyTicker = new Runnable() {
             @Override
@@ -132,6 +134,7 @@ public final class AudioPage {
                 if (latencyStats != null) {
                     latencyStats.setText(CastCoordinator.get().syncStatus());
                 }
+                updateCurrentLatency();
                 latencyHandler.postDelayed(this, 1000L);
             }
         };
@@ -320,7 +323,7 @@ public final class AudioPage {
         boolean natural = prefs.getBoolean(
                 CastCoordinator.PREF_NATIVE_MODE, !perf && !weak);
         if (!hasAnyModePref) {
-            // 首次启动且没有已保存的模式时，明确选中“原生”，不继承未初始化的布尔值。
+
             perf = false;
             weak = false;
             natural = true;
@@ -412,7 +415,7 @@ public final class AudioPage {
     }
 
     private void wirePlaybackDelay() {
-        // playback_delay_ms 表示“模式基准时延之外”的额外缓冲。
+
         if (!prefs.getBoolean("playback_extra_delay_migrated", false)) {
             prefs.edit()
                     .putInt("playback_delay_ms", 0)
@@ -479,6 +482,20 @@ public final class AudioPage {
     private void renderDelay(int extraMs) {
         int total = modeProtocolLatencyMs() + Math.max(0, extraMs);
         delayValue.setText(total <= 0 ? "0 秒" : formatDelay(total));
+        updateCurrentLatency();
+    }
+
+    private void updateCurrentLatency() {
+        if (currentLatency == null) {
+            return;
+        }
+        int ms = CastCoordinator.get().currentLatencyMs();
+        if (ms < 0) {
+            currentLatency.setText(CastCoordinator.get().isActive()
+                    ? "连接中" : "未投送");
+            return;
+        }
+        currentLatency.setText("约 " + formatDelay(ms));
     }
 
     private void wireChannelDelay() {
@@ -537,10 +554,7 @@ public final class AudioPage {
     }
 
     private String formatDelay(int ms) {
-        if (ms > 0 && ms < 1000) {
-            return String.format(Locale.CHINA, "%.2f 秒", ms / 1000f);
-        }
-        return String.format(Locale.CHINA, "%.1f 秒", ms / 1000f);
+        return String.format(Locale.CHINA, "%.2f 秒", Math.max(0, ms) / 1000f);
     }
 
     private void rebuildDeviceVolumes() {
@@ -734,7 +748,7 @@ public final class AudioPage {
         if (castMode != null) {
             castMode.post(castMode::refreshSelection);
         }
-        if (latencyStats == null) {
+        if (latencyStats == null && currentLatency == null) {
             return;
         }
         latencyHandler.removeCallbacks(latencyTicker);
@@ -749,6 +763,7 @@ public final class AudioPage {
         if (latencyStats != null) {
             latencyStats.setText(CastCoordinator.get().syncStatus());
         }
+        updateCurrentLatency();
         List<DeviceScanner.Device> selected = host.selectedDevices();
         int selectedCount = selected == null ? 0 : selected.size();
         stereoPairActive = pair != null && pair.length >= 2

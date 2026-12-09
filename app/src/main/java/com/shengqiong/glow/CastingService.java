@@ -48,6 +48,7 @@ public class CastingService extends Service {
     public static final String EXTRA_ET = "et";
     public static final String EXTRA_TXT = "txt";
     public static final String EXTRA_INTERNAL = "internal";
+    public static final String EXTRA_SHIZUKU = "shizuku_audio";
     public static final String EXTRA_ROOT = "root_audio";
     public static final String EXTRA_RESULT_CODE = "result_code";
     public static final String EXTRA_RESULT_DATA = "result_data";
@@ -71,6 +72,7 @@ public class CastingService extends Service {
     private MediaProjection.Callback projectionCallback;
     private CastMediaSession mediaSession;
     private volatile boolean rootMode;
+    private volatile boolean shizukuMode;
     private volatile boolean cleanedUp;
     private volatile boolean foregroundStarted;
     private String notificationName;
@@ -136,7 +138,9 @@ public class CastingService extends Service {
 
         boolean internal = intent.getBooleanExtra(EXTRA_INTERNAL, true);
         boolean root = intent.getBooleanExtra(EXTRA_ROOT, false);
+        boolean shizuku = intent.getBooleanExtra(EXTRA_SHIZUKU, false);
         rootMode = root;
+        shizukuMode = shizuku;
         cleanedUp = false;
         if (root) {
             RootTaskGuardService.start(this);
@@ -149,7 +153,7 @@ public class CastingService extends Service {
         } else {
             mediaSession.updateTarget(requestedName);
         }
-        startForegroundCompat(internal, root, requestedName);
+        startForegroundCompat(internal, root, shizuku, requestedName);
 
         if (internal) {
             int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
@@ -217,8 +221,8 @@ public class CastingService extends Service {
                 splitStereo ? ChannelLayout.STEREO : ChannelLayout.MULTI);
         int channelDelayMs = intent.getIntExtra(EXTRA_CHANNEL_DELAY_MS, 0);
         CastCoordinator.get().setGlowEnabled(intent.getBooleanExtra(EXTRA_GLOW, true));
-        CastCoordinator.get().start(this, targets, internal, root, projection, latency,
-                channelLayout, channelDelayMs, swapStereo);
+        CastCoordinator.get().start(this, targets, internal, root, shizuku, projection,
+                latency, channelLayout, channelDelayMs, swapStereo);
         acquireLowLatencyWifiLock();
         notificationName = CastCoordinator.get().targetName();
         updateNotification();
@@ -238,13 +242,14 @@ public class CastingService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void startForegroundCompat(boolean internal, boolean root, String name) {
+    private void startForegroundCompat(boolean internal, boolean root, boolean shizuku,
+                                       String name) {
         notificationName = name;
         Notification notification = buildNotification();
         int type;
         if (internal) {
             type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
-        } else if (root) {
+        } else if (root || shizuku) {
             type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0;
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -390,18 +395,14 @@ public class CastingService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
 
-        if (rootMode) {
-            Diag.log("service", "任务被移除，停止 Root 投送并恢复本机音频");
+        if (rootMode || shizukuMode) {
+            Diag.log("service", "任务被移除，停止 shell 投送并恢复本机音频");
             stopCastAndRestore();
             stopSelf();
         }
         super.onTaskRemoved(rootIntent);
     }
 
-    /**
-     * 弱网/性能模式把 Wi-Fi 固定在高性能状态，避免省电模式带来的唤醒延迟和丢包。
-     * 只在本次投送期间持有，停止/销毁时释放。
-     */
     private void acquireLowLatencyWifiLock() {
         boolean weak = getSharedPreferences("shengqiong", MODE_PRIVATE)
                 .getBoolean(CastCoordinator.PREF_WEAK_NETWORK, false);

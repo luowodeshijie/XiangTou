@@ -31,7 +31,7 @@ public final class CastCoordinator {
     public static final int CAST_MODE_NATIVE = 0;
     public static final int CAST_MODE_WEAK = 1;
     public static final int CAST_MODE_PERFORMANCE = 2;
-    /** 首次安装/首次使用未做任何模式选择时的默认值。 */
+
     public static final int DEFAULT_CAST_MODE = CAST_MODE_NATIVE;
 
     public interface Callback {
@@ -63,6 +63,8 @@ public final class CastCoordinator {
     private volatile StartRequest lastRequest;
     private volatile int livePlaybackDelayFrames;
     private volatile int liveChannelDelayMs;
+    private volatile int smoothedLatencyMs = -1;
+    private volatile long smoothedLatencyAtMs;
     private volatile boolean alacCompressionEnabled = true;
     private volatile boolean nativeMode = true;
     private volatile boolean weakNetworkMode;
@@ -128,6 +130,66 @@ public final class CastCoordinator {
         return syncCoordinator.status();
     }
 
+    public int currentLatencyMs() {
+        if (!active || rings.isEmpty()) {
+            smoothedLatencyMs = -1;
+            return -1;
+        }
+        int audioFrames = 0;
+        for (AudioBuffer ring : rings) {
+            audioFrames = Math.max(audioFrames, ring.audioFrames());
+        }
+        long queuedAudioMs = audioFrames * 1000L / 44100L;
+        long manualDelayMs = livePlaybackDelayFrames * 1000L / 44100L;
+        long captureMs = captureLatencyMs();
+        int protocolMs = performanceMode ? 250 : (weakNetworkMode ? 800 : 2000);
+        long rttMs = syncCoordinator.currentRttMs();
+        long oneWayMs = rttMs > 0L ? rttMs / 2L : 0L;
+
+        long outputAllowanceMs = 25L;
+        long total = queuedAudioMs + manualDelayMs + captureMs
+                + protocolMs + oneWayMs + outputAllowanceMs;
+        int raw = (int) Math.max(0L, Math.min(20_000L, total));
+        return smoothLatency(raw);
+    }
+
+    private int captureLatencyMs() {
+        AudioSource source = capture;
+        if (source != null) {
+            long measured = source.captureLatencyMs();
+            if (measured >= 5L) {
+                return (int) Math.min(400L, Math.max(20L, measured));
+            }
+        }
+        StartRequest request = lastRequest;
+        if (request != null) {
+            if (request.rootAudio || request.shizukuAudio) {
+                return 45;
+            }
+            if (request.internalAudio) {
+                return 60;
+            }
+            return 20;
+        }
+        return 25;
+    }
+
+    private int smoothLatency(int raw) {
+        long now = SystemClock.elapsedRealtime();
+        int previous = smoothedLatencyMs;
+        int result;
+        if (previous < 0 || Math.abs(raw - previous) >= 400) {
+            result = raw;
+        } else {
+            long elapsed = Math.max(1L, now - smoothedLatencyAtMs);
+            double alpha = Math.min(0.45, Math.max(0.12, elapsed / 1000.0 * 0.35));
+            result = (int) Math.round(previous + (raw - previous) * alpha);
+        }
+        smoothedLatencyMs = result;
+        smoothedLatencyAtMs = now;
+        return result;
+    }
+
     private void applySyncOffsets() {
         for (ReceiverSession session : sessions) {
             session.setSyncOffsetMs(syncCoordinator.offsetFor(session.device.host));
@@ -144,9 +206,9 @@ public final class CastCoordinator {
         StartRequest request = lastRequest;
         if (request != null) {
             lastRequest = new StartRequest(request.context, request.devices,
-                    request.internalAudio, request.rootAudio, request.projection,
-                    frames, request.channelLayout, request.channelDelayMs,
-                    request.swapStereo);
+                    request.internalAudio, request.rootAudio, request.shizukuAudio,
+                    request.projection, frames, request.channelLayout,
+                    request.channelDelayMs, request.swapStereo);
         }
         for (AudioBuffer ring : rings) {
             ring.setDelayFrames(frames);
@@ -163,9 +225,9 @@ public final class CastCoordinator {
         StartRequest request = lastRequest;
         if (request != null) {
             lastRequest = new StartRequest(request.context, request.devices,
-                    request.internalAudio, request.rootAudio, request.projection,
-                    request.latency, request.channelLayout, value,
-                    request.swapStereo);
+                    request.internalAudio, request.rootAudio, request.shizukuAudio,
+                    request.projection, request.latency, request.channelLayout,
+                    value, request.swapStereo);
         }
         AudioPipeline pipeline = bus;
         if (pipeline != null) {
@@ -182,11 +244,6 @@ public final class CastCoordinator {
         Diag.log("audio", "ALAC 压缩" + (enabled ? "已开启" : "已关闭"));
     }
 
-    /**
-     * 弱网模式只影响下一次投送：协议缓冲改为 0.8 秒，
-     * 同时启用 Wi-Fi 高性能锁、低延迟 socket 和更稳的发送节奏。
-     * 当前会话不切换，避免中途改时间轴。
-     */
     public void setWeakNetworkEnabled(boolean enabled) {
         if (enabled) {
             setCastMode(CAST_MODE_WEAK);
@@ -201,10 +258,6 @@ public final class CastCoordinator {
         }
     }
 
-    /**
-     * 性能模式：协议缓冲压到 0.08 秒，尽量接近 HomePod 的链路最低延迟。
-     * 与弱网模式互斥，只影响下一次投送。
-     */
     public void setPerformanceModeEnabled(boolean enabled) {
         if (enabled) {
             setCastMode(CAST_MODE_PERFORMANCE);
@@ -217,7 +270,6 @@ public final class CastCoordinator {
         return nativeMode;
     }
 
-    /** 原生 / 弱网 / 性能三选一；只影响下一次投送。 */
     public void setCastMode(int mode) {
         nativeMode = mode == CAST_MODE_NATIVE;
         weakNetworkMode = mode == CAST_MODE_WEAK;
@@ -442,6 +494,14 @@ public final class CastCoordinator {
     public void start(Context context, List<DeviceScanner.Device> devices, boolean internalAudio,
                       boolean rootAudio, MediaProjection projection, int latencyFrames,
                       int channelLayout, int channelDelayMs, boolean swapStereo) {
+        start(context, devices, internalAudio, rootAudio, false, projection, latencyFrames,
+                channelLayout, channelDelayMs, swapStereo);
+    }
+
+    public void start(Context context, List<DeviceScanner.Device> devices, boolean internalAudio,
+                      boolean rootAudio, boolean shizukuAudio, MediaProjection projection,
+                      int latencyFrames, int channelLayout, int channelDelayMs,
+                      boolean swapStereo) {
         if (devices == null || devices.isEmpty()) {
             return;
         }
@@ -516,7 +576,7 @@ public final class CastCoordinator {
         }
         final long groupSsrc = ssrcValue;
         lastRequest = new StartRequest(appContext, targets, internalAudio, rootAudio,
-                projection, delayFrames, layout, channelDelay, swapStereo);
+                shizukuAudio, projection, delayFrames, layout, channelDelay, swapStereo);
         suspended = false;
         publishedDevices = Collections.unmodifiableList(new ArrayList<>(targets));
         StringBuilder names = new StringBuilder();
@@ -529,12 +589,15 @@ public final class CastCoordinator {
         targetName = names.toString();
         Diag.log("cast", "开始连接 " + targetName + "，设备数=" + targets.size()
                 + "，协议=AirPlay 2，独立会话，源="
-                + (rootAudio ? "Root" : (internalAudio ? "内部音频" : "麦克风"))
+                + (shizukuAudio ? "Shizuku/ADB"
+                        : rootAudio ? "Root"
+                        : internalAudio ? "内部音频" : "麦克风")
                 + "，额外播放延迟=" + (delayFrames * 1000L / 44100L) + "ms"
                 + "，通道布局=" + ChannelLayout.name(layout)
                 + "，左右时延=" + channelDelay + "ms"
                 + (stereo && swapStereo ? "，左右已交换" : ""));
         active = true;
+        smoothedLatencyMs = -1;
         CastTileService.refresh(appContext);
         notifyState(true, "正在连接", targetName + " · AirPlay 2 配对中");
 
@@ -597,7 +660,7 @@ public final class CastCoordinator {
                 rings = rs;
 
                 AudioSource cap = new AudioSource(appContext, b, internalAudio,
-                        projection, rootAudio);
+                        projection, rootAudio, shizukuAudio);
                 cap.start();
                 capture = cap;
 
@@ -777,12 +840,12 @@ public final class CastCoordinator {
                     boolean allReady = gate.awaitAllReady(8000L);
                     long gateLeadMs;
                     if (performanceMode) {
-                        // 首轮握手至少预留 2 秒，稳定播放仍用 80ms 协议缓冲。
+
                         gateLeadMs = allReady ? 2200L : 2000L;
                     } else if (weakNetworkMode) {
                         gateLeadMs = allReady ? 800L : 400L;
                     } else {
-                        // 原生模式按 Apple 路径：全部就绪 1.2 秒，部分就绪 300ms。
+
                         gateLeadMs = allReady ? 1200L : 300L;
                     }
                     long epoch = ntpNowPlus(gateLeadMs);
@@ -886,8 +949,9 @@ public final class CastCoordinator {
                 }
             }
             start(request.context, request.devices, request.internalAudio,
-                    request.rootAudio, request.projection, request.latency,
-                    request.channelLayout, request.channelDelayMs, request.swapStereo);
+                    request.rootAudio, request.shizukuAudio, request.projection,
+                    request.latency, request.channelLayout, request.channelDelayMs,
+                    request.swapStereo);
             HomePodRouteProviderService.refresh(request.context);
         }, "cast-resume").start();
     }
@@ -899,9 +963,9 @@ public final class CastCoordinator {
         }
         Diag.log("cast", "重建 AirPlay 会话，应用当前设备与声道配置");
         new Thread(() -> start(request.context, request.devices, request.internalAudio,
-                request.rootAudio, request.projection, request.latency,
-                request.channelLayout, request.channelDelayMs, request.swapStereo),
-                "cast-restart").start();
+                request.rootAudio, request.shizukuAudio, request.projection,
+                request.latency, request.channelLayout, request.channelDelayMs,
+                request.swapStereo), "cast-restart").start();
         return true;
     }
 
@@ -934,6 +998,7 @@ public final class CastCoordinator {
         stopGlow();
         generation.incrementAndGet();
         active = false;
+        smoothedLatencyMs = -1;
         CastTileService.refresh(appContext);
         focusedHost = null;
         publishedDevices = Collections.emptyList();
@@ -1212,6 +1277,7 @@ public final class CastCoordinator {
         final List<DeviceScanner.Device> devices;
         final boolean internalAudio;
         final boolean rootAudio;
+        final boolean shizukuAudio;
         final MediaProjection projection;
         final int latency;
         final int channelLayout;
@@ -1219,13 +1285,14 @@ public final class CastCoordinator {
         final boolean swapStereo;
 
         StartRequest(Context context, List<DeviceScanner.Device> devices,
-                     boolean internalAudio, boolean rootAudio,
+                     boolean internalAudio, boolean rootAudio, boolean shizukuAudio,
                      MediaProjection projection, int latency,
                      int channelLayout, int channelDelayMs, boolean swapStereo) {
             this.context = context;
             this.devices = Collections.unmodifiableList(new ArrayList<>(devices));
             this.internalAudio = internalAudio;
             this.rootAudio = rootAudio;
+            this.shizukuAudio = shizukuAudio;
             this.projection = projection;
             this.latency = latency;
             this.channelLayout = channelLayout;

@@ -17,7 +17,6 @@ public final class TileLaunchActivity extends Activity {
     private static final int REQ_MIC = 4101;
     private static final int REQ_PROJECTION = 4102;
     private static final String PREFS = "shengqiong";
-    private static final String PREF_SOURCE_MODE = "last_source_mode";
 
     private List<DeviceScanner.Device> devices;
     private int sourceMode;
@@ -32,16 +31,23 @@ public final class TileLaunchActivity extends Activity {
             dismiss();
             return;
         }
-        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        sourceMode = Math.max(0, Math.min(2, prefs.getInt(PREF_SOURCE_MODE, 0)));
+        sourceMode = SourceMode.load(this);
 
-        if (sourceMode != 2
+        if (SourceMode.needsRecordPermission(sourceMode)
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
             return;
         }
-        if (sourceMode == 0) {
+        if (sourceMode == SourceMode.SHIZUKU && !ShizukuAccess.hasPermission()) {
+            toast("请先在响投中授权 Shizuku");
+            startActivity(new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            dismiss();
+            return;
+        }
+        if (sourceMode == SourceMode.INTERNAL) {
             requestProjection();
             return;
         }
@@ -56,9 +62,11 @@ public final class TileLaunchActivity extends Activity {
             dismiss();
             return;
         }
+        AutoCastAccessibilityService.armIfEnabled(this);
         try {
             startActivityForResult(manager.createScreenCaptureIntent(), REQ_PROJECTION);
         } catch (Exception e) {
+            AutoCastAccessibilityService.disarm();
             toast("无法打开录屏授权：" + e.getMessage());
             dismiss();
         }
@@ -78,7 +86,7 @@ public final class TileLaunchActivity extends Activity {
             dismiss();
             return;
         }
-        if (sourceMode == 0) {
+        if (sourceMode == SourceMode.INTERNAL) {
             requestProjection();
         } else {
             startAndFinish(0, null);
@@ -91,6 +99,7 @@ public final class TileLaunchActivity extends Activity {
         if (requestCode != REQ_PROJECTION) {
             return;
         }
+        AutoCastAccessibilityService.disarm();
         if (resultCode != RESULT_OK || data == null) {
             toast("已取消录屏授权");
             dismiss();
@@ -105,6 +114,7 @@ public final class TileLaunchActivity extends Activity {
     }
 
     private void dismiss() {
+        AutoCastAccessibilityService.disarm();
         finishAndRemoveTask();
         overridePendingTransition(0, 0);
     }

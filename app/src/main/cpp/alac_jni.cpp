@@ -8,8 +8,8 @@
 
 namespace {
 
-const uint32_t kPacketFrames = 352;       // samples per RTP packet
-const uint32_t kEncoderFrameSize = 352;   // ALAC container frame length: one full frame per RTP packet
+const uint32_t kPacketFrames = 352;
+const uint32_t kEncoderFrameSize = 352;
 const uint32_t kChannels = 2;
 const uint32_t kSampleRate = 44100;
 const uint32_t kOutputCapacity = 65536;

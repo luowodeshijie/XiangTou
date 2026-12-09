@@ -28,7 +28,6 @@ object AudioRtp {
     ): ULong =
         epochNtp + ts2ntp(rtpTs - epochTs, rate)
 
-    /** 在 NTP 时间戳上加减毫秒，用于多设备动态延迟补偿。 */
     fun addMillis(ntp: ULong, millis: Long): ULong {
         val delta = millis * 4_294_967_296L / 1000L
         return if (delta >= 0L) ntp + delta.toULong() else ntp - (-delta).toULong()
@@ -36,18 +35,15 @@ object AudioRtp {
 
     fun latencyFor(rate: Int): Int = rate / 4
 
-    /** 原生模式：按 Apple AirPlay 2 的原生缓冲，2 秒预缓冲。 */
     const val NATIVE_LATENCY_MS = 2000
 
     fun nativeLatencyFor(rate: Int): Int = rate * 2
 
-    /** 性能模式：HomePod 可接受的最低稳定缓冲；低于 250ms 会被接收端丢弃/静音。 */
     const val PERFORMANCE_LATENCY_MS = 250
 
     fun performanceLatencyFor(rate: Int): Int =
         rate * PERFORMANCE_LATENCY_MS / 1000
 
-    /** 弱网模式：0.8 秒协议缓冲，靠重传、Wi-Fi 高性能锁和低延迟发送压住卡顿。 */
     const val WEAK_NETWORK_LATENCY_MS = 800
 
     fun weakNetworkLatencyFor(rate: Int): Int =

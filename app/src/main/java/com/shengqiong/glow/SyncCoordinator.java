@@ -3,12 +3,6 @@ package com.shengqiong.glow;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * 多设备同步补偿：按每台接收端的 RTSP RTT 与抖动，给出发送端可用的时间偏移。
- *
- * <p>RTT 差的一半近似为单向链路差；抖动按 2 倍计入保护量。只做相对补偿，
- * 因此始终有一台设备的偏移为 0，不会把所有设备一起往前推。</p>
- */
 final class SyncCoordinator {
 
     static final int MAX_COMPENSATION_MS = 120;
@@ -32,7 +26,7 @@ final class SyncCoordinator {
             return;
         }
         enabled = value;
-        links.clear();
+
     }
 
     synchronized boolean isEnabled() {
@@ -40,7 +34,7 @@ final class SyncCoordinator {
     }
 
     synchronized void onRtt(String host, long rttMs) {
-        if (!enabled || host == null || host.isEmpty() || rttMs <= 0L || rttMs > 5000L) {
+        if (host == null || host.isEmpty() || rttMs <= 0L || rttMs > 5000L) {
             return;
         }
         LinkState state = links.get(host);
@@ -59,9 +53,6 @@ final class SyncCoordinator {
         state.metricMs = state.rttEwmaMs + state.jitterEwmaMs * 2L;
     }
 
-    /**
-     * @return 负值表示该设备应提前播放；0 表示不补偿。
-     */
     synchronized long offsetFor(String host) {
         if (!enabled) {
             return 0L;
@@ -82,6 +73,16 @@ final class SyncCoordinator {
         long compensation = Math.min(MAX_COMPENSATION_MS,
                 Math.max(0L, state.metricMs - minMetric) / 2L);
         return compensation < DEADBAND_MS ? 0L : -compensation;
+    }
+
+    synchronized long currentRttMs() {
+        long minRtt = Long.MAX_VALUE;
+        for (LinkState state : links.values()) {
+            if (state.rttEwmaMs > 0L) {
+                minRtt = Math.min(minRtt, state.rttEwmaMs);
+            }
+        }
+        return minRtt == Long.MAX_VALUE ? 0L : minRtt;
     }
 
     synchronized String status() {

@@ -4,7 +4,7 @@
 
 响投（XiangTou）Copyright 2026
 
-应用版本：1.3.0（versionCode 31）
+应用版本：1.4.0（versionCode 37）
 
 # 开源发行说明
 
@@ -101,7 +101,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 - 项目：https://github.com/macosforge/alac
 - 版权：Copyright (c) 2011 Apple Inc.
-- 许可证：Apache License 2.0（本目录全部源文件头部均为此许可证）。本工程未使用 Apple 旧版许可证许可的文件，因此仓库不再附带该旧许可证文本；本工程不附带该旧许可证文本。
+- 许可证：Apache License 2.0，完整文本见根目录 `LICENSE`；版权归 Apple Inc.， attribution 见本文件。本工程未使用 Apple 旧版许可证许可的文件。
 - 使用范围：`app/src/main/cpp/alac/` 与 `app/src/main/cpp/alac_jni.cpp`，编译为 `libalac.so` 后随 APK 分发。
 - 本工程仅使用编码器相关文件，未修改算法；JNI 封装用于把 352 帧立体声 PCM 编码为 ALAC 帧。
 

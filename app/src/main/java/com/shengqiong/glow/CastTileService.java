@@ -20,7 +20,6 @@ import java.util.List;
 public final class CastTileService extends TileService {
 
     private static final String PREFS = "shengqiong";
-    private static final String PREF_SOURCE_MODE = "last_source_mode";
     private static final String PREF_GLOW = "glow_enabled";
     private static final String PREF_SWAP_HOST = "stereo_left_host";
     private static final String PREF_DELAY_MS = ChannelLayout.PREF_STEREO_DELAY_MS;
@@ -88,10 +87,13 @@ public final class CastTileService extends TileService {
             return;
         }
 
-        int sourceMode = prefs.getInt(PREF_SOURCE_MODE, 0);
-        if (sourceMode == 0 || (sourceMode != 2
+        int sourceMode = SourceMode.load(this);
+        if (sourceMode == SourceMode.INTERNAL
+                || (sourceMode == SourceMode.MIC
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED)) {
+                != PackageManager.PERMISSION_GRANTED)
+                || (sourceMode == SourceMode.SHIZUKU
+                && !ShizukuAccess.hasPermission())) {
 
             openLaunchActivity();
             return;
@@ -282,8 +284,9 @@ public final class CastTileService extends TileService {
                 .putExtra(CastingService.EXTRA_CHANNEL_LAYOUT, layout)
                 .putExtra(CastingService.EXTRA_CHANNEL_DELAY_MS, delayMs)
                 .putExtra(CastingService.EXTRA_SWAP_STEREO, swap)
-                .putExtra(CastingService.EXTRA_INTERNAL, sourceMode == 0)
-                .putExtra(CastingService.EXTRA_ROOT, sourceMode == 2)
+                .putExtra(CastingService.EXTRA_INTERNAL, sourceMode == SourceMode.INTERNAL)
+                .putExtra(CastingService.EXTRA_SHIZUKU, sourceMode == SourceMode.SHIZUKU)
+                .putExtra(CastingService.EXTRA_ROOT, sourceMode == SourceMode.ROOT)
                 .putExtra(CastingService.EXTRA_LATENCY, delayMs * 44100 / 1000)
                 .putExtra(CastingService.EXTRA_GLOW, prefs.getBoolean(PREF_GLOW, true));
 

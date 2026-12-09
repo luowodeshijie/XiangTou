@@ -5,6 +5,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioPlaybackCaptureConfiguration;
 import android.media.AudioRecord;
+import android.media.AudioTimestamp;
 import android.media.MediaRecorder;
 import android.media.projection.MediaProjection;
 
@@ -17,12 +18,17 @@ public final class AudioSource {
     private final boolean internal;
     private final MediaProjection projection;
     private final boolean root;
+    private final boolean shizuku;
 
     private AudioRecord record;
     private RootAudioSource rootSource;
+    private ShizukuAudioSource shizukuSource;
     private Thread thread;
     private volatile boolean running;
     private long totalSamples;
+    private volatile long captureLatencyMs;
+    private long lastCaptureLatencySampleAt;
+    private final AudioTimestamp captureTimestamp = new AudioTimestamp();
 
     public AudioSource(AudioPipeline bus, boolean internal, MediaProjection projection) {
         this(null, bus, internal, projection, false);
@@ -30,14 +36,30 @@ public final class AudioSource {
 
     public AudioSource(Context context, AudioPipeline bus, boolean internal,
                        MediaProjection projection, boolean root) {
+        this(context, bus, internal, projection, root, false);
+    }
+
+    public AudioSource(Context context, AudioPipeline bus, boolean internal,
+                       MediaProjection projection, boolean root, boolean shizuku) {
         this.context = context == null ? null : context.getApplicationContext();
         this.bus = bus;
         this.internal = internal;
         this.projection = projection;
         this.root = root;
+        this.shizuku = shizuku;
     }
 
     public void start() throws Exception {
+        if (shizuku) {
+            if (context == null) {
+                throw new IllegalStateException("Shizuku 采集缺少 Context");
+            }
+            shizukuSource = new ShizukuAudioSource(context, bus);
+            shizukuSource.start();
+            running = true;
+            Diag.log("capture", "Shizuku/ADB 系统混音采集启动");
+            return;
+        }
         if (root) {
             if (context == null) {
                 throw new IllegalStateException("Root 采集缺少 Context");
@@ -116,6 +138,7 @@ public final class AudioSource {
             if (n > 0) {
                 bus.write(buffer, n);
                 totalSamples += n;
+                sampleCaptureLatency();
             } else if (n < 0) {
                 Diag.log("capture", "AudioRecord 错误码 " + n);
                 break;
@@ -124,8 +147,53 @@ public final class AudioSource {
         Diag.log("capture", "采集线程结束，共 " + (totalSamples / 2) + " 帧");
     }
 
+    private void sampleCaptureLatency() {
+        long now = System.nanoTime();
+        if (now - lastCaptureLatencySampleAt < 500_000_000L) {
+            return;
+        }
+        lastCaptureLatencySampleAt = now;
+        AudioRecord r = record;
+        if (r == null) {
+            return;
+        }
+        try {
+            if (r.getTimestamp(captureTimestamp, AudioTimestamp.TIMEBASE_MONOTONIC)
+                    == AudioRecord.SUCCESS) {
+                long lagMs = (now - captureTimestamp.nanoTime) / 1_000_000L;
+
+                long framesRead = totalSamples / 2L;
+                long unreadFrames = Math.max(0L,
+                        captureTimestamp.framePosition - framesRead);
+                unreadFrames = Math.min(unreadFrames, 44_100L);
+                lagMs += unreadFrames * 1000L / 44_100L;
+                if (lagMs >= 0L && lagMs < 800L) {
+                    long current = captureLatencyMs;
+                    captureLatencyMs = current <= 0L
+                            ? lagMs : (current * 3L + lagMs) / 4L;
+                    if (current <= 0L) {
+                        Diag.log("capture", "AudioRecord 采集侧时延约 "
+                                + captureLatencyMs + "ms");
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    long captureLatencyMs() {
+        return captureLatencyMs;
+    }
+
     public void stop() {
         running = false;
+        ShizukuAudioSource ss = shizukuSource;
+        shizukuSource = null;
+        if (ss != null) {
+            ss.stop();
+            thread = null;
+            return;
+        }
         RootAudioSource rs = rootSource;
         rootSource = null;
         if (rs != null) {

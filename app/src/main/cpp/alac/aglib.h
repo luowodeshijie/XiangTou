@@ -1,28 +1,4 @@
-/*
- * Copyright (c) 2011 Apple Inc. All rights reserved.
- *
- * @APPLE_APACHE_LICENSE_HEADER_START@
- * 
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- * 
- *     http://www.apache.org/licenses/LICENSE-2.0
- * 
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- * 
- * @APPLE_APACHE_LICENSE_HEADER_END@
- */
 
-/*
-	File:		aglib.h
-	
-	Copyright:	(C) 2001-2011 Apple, Inc.
-*/
 
 #ifndef AGLIB_H
 #define AGLIB_H
@@ -46,12 +22,10 @@ extern "C" {
 
 #define BITOFF 24
 
-/* Max. prefix of 1's. */
 #define MAX_PREFIX_16			9
 #define MAX_PREFIX_TOLONG_16	15
 #define MAX_PREFIX_32			9
 
-/* Max. bits in 16-bit data type */
 #define MAX_DATATYPE_BITS_16	16
 
 typedef struct AGParamRec
@@ -60,8 +34,6 @@ typedef struct AGParamRec
     uint32_t fw, sw;
 
     uint32_t maxrun;
-
-    // fw = 1, sw = 1;
 
 } AGParamRec, *AGParamRecPtr;
 
@@ -73,9 +45,8 @@ void	set_ag_params(AGParamRecPtr params, uint32_t m, uint32_t p, uint32_t k, uin
 int32_t		dyn_comp(AGParamRecPtr params, int32_t * pc, struct BitBuffer * bitstream, int32_t numSamples, int32_t bitSize, uint32_t * outNumBits);
 int32_t		dyn_decomp(AGParamRecPtr params, struct BitBuffer * bitstream, int32_t * pc, int32_t numSamples, int32_t maxSize, uint32_t * outNumBits);
 
-
 #ifdef __cplusplus
 }
 #endif
 
-#endif //#ifndef AGLIB_H
+#endif

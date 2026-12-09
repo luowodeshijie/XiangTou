@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">响投</string>
+    <string name="accessibility_service_label">响投自动投屏</string>
+    <string name="accessibility_service_description">仅在你开启「启用无障碍功能」并开始内部音频投送时，自动把投屏范围切换为「整个屏幕」并点击系统的确认按钮。不会读取、保存或上传屏幕内容。</string>
 </resources>

@@ -35,6 +35,8 @@ public final class SettingsPage {
         void exportLogs();
 
         String versionName();
+
+        void checkForUpdates();
     }
 
     private final Activity activity;
@@ -42,6 +44,7 @@ public final class SettingsPage {
     private final Host host;
     private final SharedPreferences prefs;
     private final TextView appearanceValue;
+    private final TextView updateValue;
     private final GlassSwitch logSwitch;
     private final GlassSwitch hideBackgroundSwitch;
     private final GlassSwitch keepAliveSwitch;
@@ -57,8 +60,10 @@ public final class SettingsPage {
 
         prefs = activity.getSharedPreferences("shengqiong", Activity.MODE_PRIVATE);
         appearanceValue = root.findViewById(R.id.settings_appearance_value);
+        updateValue = root.findViewById(R.id.settings_update_value);
         TextView version = root.findViewById(R.id.settings_version);
         version.setText("Android AirPlay 2 发送端 · " + host.versionName());
+        refreshUpdateStatus();
 
         logSwitch = root.findViewById(R.id.settings_log_switch);
         boolean logEnabled = ComplianceConfig.hasPrivacyConsent(activity)
@@ -133,6 +138,8 @@ public final class SettingsPage {
         root.findViewById(R.id.settings_log).setOnClickListener(v -> host.showLogDialog());
         root.findViewById(R.id.settings_export_logs).setOnClickListener(v -> host.exportLogs());
         root.findViewById(R.id.settings_help).setOnClickListener(v -> host.showHelp());
+        root.findViewById(R.id.settings_check_update).setOnClickListener(
+                v -> host.checkForUpdates());
         root.findViewById(R.id.settings_about).setOnClickListener(v -> showAbout());
         root.findViewById(R.id.settings_notices).setOnClickListener(v ->
                 activity.startActivity(new Intent(activity, NoticesActivity.class)));
@@ -150,7 +157,7 @@ public final class SettingsPage {
                 R.id.settings_appearance, R.id.settings_keep_alive,
                 R.id.settings_battery_whitelist, R.id.settings_hide_background,
                 R.id.settings_log, R.id.settings_export_logs, R.id.settings_help,
-                R.id.settings_about,
+                R.id.settings_check_update, R.id.settings_about,
                 R.id.settings_notices, R.id.settings_privacy, R.id.settings_data,
                 R.id.settings_terms}) {
             JellyPress.attach(root.findViewById(id));
@@ -160,6 +167,7 @@ public final class SettingsPage {
 
     public void refresh() {
         appearanceValue.setText(ThemeMode.label(activity));
+        refreshUpdateStatus();
         boolean logEnabled = ComplianceConfig.hasPrivacyConsent(activity)
                 && prefs.getBoolean("runtime_log_enabled", false);
         Diag.setEnabled(logEnabled);
@@ -184,6 +192,12 @@ public final class SettingsPage {
         }
         applyKeepAlive(activity, keepAlive);
         batteryValue.setText(isBatteryWhitelisted(activity) ? "已加入" : "未加入");
+    }
+
+    public void refreshUpdateStatus() {
+        if (updateValue != null) {
+            updateValue.setText(UpdateChecker.statusLabel(activity));
+        }
     }
 
     public static void applyKeepAlive(Context context, boolean enabled) {
@@ -303,7 +317,8 @@ public final class SettingsPage {
                         + "主要功能\n"
                         + "· 自动发现局域网内的 HomePod，也可手动输入 IP 添加。\n"
                         + "· 支持多台 HomePod 同时独立投送；选择两台时可启用左右声道分离。\n"
-                        + "· 支持内部音频、系统媒体输出和 Root 系统采集。\n"
+                        + "· 支持内部音频、麦克风、Shizuku（ADB）和 Root 系统采集。\n"
+                        + "· 内部音频可开启无障碍自动选择「整个屏幕」并确认系统投屏，从控制中心启动时不显示应用界面。\n"
                         + "· 播放页提供声音光晕、专辑封面和播放控制。\n"
                         + "· 音频仅在家中局域网内传输，不上传服务器，也不需要注册账号。\n\n"
                         + "本应用的源代码以 Apache License 2.0 发布，可在项目仓库查看、修改和分发。\n\n"

@@ -64,7 +64,6 @@ class AirPlaySession(
 
         val finished: Boolean
 
-        /** 丢弃启动/握手期间积压的旧 PCM，避免低延迟模式从几秒前开始播。 */
         fun discardBuffered()
     }
 
@@ -164,10 +163,6 @@ class AirPlaySession(
         stopRequested = true
     }
 
-    /**
-     * 负值表示让本设备提前播放，用来抵消它相对其他设备多出来的链路延迟。
-     * 实际偏移会在发送循环里以每 200ms 最多 4ms 的速度平滑靠近目标值。
-     */
     fun setSyncOffsetMs(offsetMs: Long) {
         val limit = if (performanceMode) 20L else 150L
         targetSyncOffsetMs = offsetMs.coerceIn(-limit, limit)
@@ -696,7 +691,7 @@ class AirPlaySession(
             controlSock = DatagramSocket()
             timingSock = DatagramSocket()
             if (performanceMode) {
-                // 性能模式用小队列，宁可让旧包晚到被丢，也不让声音排队。
+
                 runCatching { audioSock.sendBufferSize = 64 * 1024 }
                 runCatching { controlSock.receiveBufferSize = 64 * 1024 }
                 runCatching { audioSock.trafficClass = 0x10 }
@@ -704,7 +699,7 @@ class AirPlaySession(
                 ProtocolLog.log(
                     "[$TAG] performance: 64KB queues, dscp=0x10")
             } else if (weakNetworkMode) {
-                // 小队列 + 低延迟标记，避免大 send buffer 把声音越积越晚。
+
                 runCatching { audioSock.sendBufferSize = 256 * 1024 }
                 runCatching { controlSock.receiveBufferSize = 256 * 1024 }
                 runCatching { audioSock.trafficClass = 0x10 }
@@ -829,7 +824,7 @@ class AirPlaySession(
                 weakNetworkMode -> sampleRate * 3
                 else -> sampleRate * 2
             }
-            // HomePod 的硬下限是 0.25 秒；性能模式也不能低于它。
+
             val latencyMinFrames = sampleRate / 4
             val streamPlist = BplistWriter.write(mapOf(
                 "streams" to listOf(mapOf(
@@ -1181,7 +1176,7 @@ class AirPlaySession(
                 }
                 epochNtpOverride != 0L -> epochNtpOverride.toULong()
                 performanceMode -> {
-                    // 单机也留 2.2 秒，让 HomePod 先完成首轮同步握手。
+
                     AudioRtp.addMillis(AudioRtp.ntpNow(), 2200L)
                 }
                 else -> AudioRtp.ntpNow()
@@ -1227,7 +1222,7 @@ class AirPlaySession(
             }
 
             if (performanceMode) {
-                // 握手等待期间采集到的旧音频全部丢掉，从当前时刻开始投送。
+
                 pcm.discardBuffered()
                 ProtocolLog.log("[$TAG] performance: buffered PCM discarded")
             }

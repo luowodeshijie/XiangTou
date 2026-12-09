@@ -80,15 +80,9 @@ public final class AudioBuffer {
         writePos = 0;
         readPos = 0;
         count = 0;
-        pendingSilenceFrames = 0;
         delayFrames = Math.max(0, Math.min(frames, buf.length / 2));
-        int remaining = delayFrames;
-        short[] zeros = new short[2048];
-        while (remaining > 0) {
-            int chunk = Math.min(remaining, zeros.length / 2);
-            write(zeros, chunk * 2);
-            remaining -= chunk;
-        }
+
+        pendingSilenceFrames = delayFrames;
     }
 
     public synchronized void setDelayFrames(int frames) {
@@ -112,6 +106,14 @@ public final class AudioBuffer {
 
     public synchronized int bufferedFrames() {
         return count / 2 + pendingSilenceFrames;
+    }
+
+    public synchronized int audioFrames() {
+        return count / 2;
+    }
+
+    public synchronized int pendingSilenceFrames() {
+        return pendingSilenceFrames;
     }
 
     public synchronized void clear() {

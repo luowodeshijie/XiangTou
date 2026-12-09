@@ -7,6 +7,7 @@ import com.shengqiong.glow.glass.GlassCard;
 import com.shengqiong.glow.glass.LiquidSegmentedControl;
 import com.shengqiong.glow.glass.GlassDialog;
 import com.shengqiong.glow.glass.GlassToast;
+import com.shengqiong.glow.glass.GlassSwitch;
 import com.shengqiong.glow.glass.JellyPress;
 import com.shengqiong.glow.glass.LiquidTabBar;
 import com.shengqiong.glow.glass.SpringInterpolator;
@@ -59,6 +60,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import rikka.shizuku.Shizuku;
+
 public class MainActivity extends ThemedActivity implements CastCoordinator.Callback {
 
     public static final String ACTION_CONNECT_LAST = "com.shengqiong.glow.oss.action.CONNECT_LAST";
@@ -66,7 +69,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
 
     private static final int REQ_PERMS = 1001;
     private static final int REQ_PROJECTION = 1002;
-    private static final String PREF_LAST_SOURCE_MODE = "last_source_mode";
+    private static final int REQ_SHIZUKU = 1003;
     private static final String PREF_LAST_SELECTED_HOSTS = "last_selected_hosts";
     private static final String PREF_STEREO_RECOMMEND_ANSWERED = "stereo_recommend_answered";
     private static final String PREF_STEREO_AUTO_KEEP = "stereo_auto_keep";
@@ -109,6 +112,10 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private ViewGroup contentLayer;
     private boolean tabGlassRefreshPosted;
     private LiquidSegmentedControl sourceControl;
+    private View accessibilityBlock;
+    private GlassSwitch accessibilitySwitch;
+    private TextView accessibilityHint;
+    private boolean syncingAccessibility;
     private LiquidTabBar bottomNav;
     private FrameLayout pageContainer;
     private View playerPageView;
@@ -126,6 +133,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private ScrollView logScroll;
 
     private int sourceMode;
+    private boolean shizukuPermissionChecking;
+    private Shizuku.OnRequestPermissionResultListener shizukuPermissionListener;
     private boolean rootPermissionChecking;
     private boolean rootPermissionGranted;
     private String rootPermissionError;
@@ -273,6 +282,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                         + "为发现设备、投送音频和显示声音光晕，应用会在你使用对应功能时"
                         + "处理 Wi-Fi 与局域网设备信息、音频和当前媒体信息。"
                         + "音频不会上传服务器，运行日志默认关闭。\n\n"
+                        + "设置页的检查更新会访问 GitHub 获取公开版本信息，并传输 IP 地址和当前版本号。\n\n"
                         + "请阅读《隐私政策》和《用户协议》，同意后继续。")
                 .content(links)
                 .positive("同意并继续", () -> {
@@ -314,6 +324,16 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         if (openPlayerFromTile) {
             openPlayerFromTile = false;
             showPage(PAGE_PLAYER);
+        }
+    }
+
+    private void checkForUpdates() {
+        UpdateCenter.checkManual(this, glassBackdrop, this::onUpdateResult);
+    }
+
+    private void onUpdateResult(UpdateChecker.Result ignored) {
+        if (settingsPage != null) {
+            settingsPage.refreshUpdateStatus();
         }
     }
 
@@ -390,8 +410,13 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         castCard = findViewById(R.id.cast_card);
         castIcon = findViewById(R.id.cast_icon);
         prefs = getSharedPreferences("shengqiong", MODE_PRIVATE);
-        sourceMode = Math.max(0, Math.min(2,
-                prefs.getInt(PREF_LAST_SOURCE_MODE, 0)));
+        shizukuPermissionListener = this::onShizukuPermissionResult;
+        try {
+            Shizuku.addRequestPermissionResultListener(shizukuPermissionListener);
+        } catch (Throwable e) {
+            Diag.log("shizuku", "注册 Shizuku 权限回调失败: " + e.getMessage());
+        }
+        sourceMode = SourceMode.load(this);
         rootPermissionGranted = prefs.getBoolean("root_ever_granted", false);
         restoredHosts.clear();
         String savedHosts = prefs.getString(PREF_LAST_SELECTED_HOSTS, "");
@@ -422,7 +447,17 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         statusDot = findViewById(R.id.status_dot);
         statusSpin = findViewById(R.id.status_spin);
         sourceControl = findViewById(R.id.source_control);
-        sourceControl.setItems("内部音频", "麦克风", "Root");
+        sourceControl.setItems("内部音频", "麦克风", "Shizuku", "Root");
+        accessibilityBlock = findViewById(R.id.accessibility_block);
+        accessibilitySwitch = findViewById(R.id.switch_auto_cast);
+        accessibilityHint = findViewById(R.id.accessibility_hint);
+        if (accessibilitySwitch != null) {
+            accessibilitySwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (!syncingAccessibility) {
+                    onAccessibilitySwitchChanged(isChecked);
+                }
+            });
+        }
         bottomNav = findViewById(R.id.bottom_nav);
         bottomNav.setGlassRadiusDp(32f);
 
@@ -469,7 +504,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         }
         int savedSource = state.getInt("source_mode", -1);
         if (savedSource >= 0) {
-            sourceMode = Math.max(0, Math.min(2, savedSource));
+            sourceMode = SourceMode.clamp(savedSource);
         }
     }
 
@@ -551,8 +586,13 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                         try {
                             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                         } catch (Exception e) {
-                            return "1.3.0";
+                            return "1.4.0";
                         }
+                    }
+
+                    @Override
+                    public void checkForUpdates() {
+                        MainActivity.this.checkForUpdates();
                     }
                 });
 
@@ -1242,6 +1282,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         pendingDevices = devices;
         ensurePermissions(() -> {
             if (sourceMode == 0) {
+                AutoCastAccessibilityService.armIfEnabled(this);
                 MediaProjectionManager manager =
                         (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
                 startActivityForResult(manager.createScreenCaptureIntent(), REQ_PROJECTION);
@@ -1298,7 +1339,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private void ensurePermissions(Runnable then) {
         List<String> missing = new ArrayList<>();
 
-        if (sourceMode != 2 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+        if (SourceMode.needsRecordPermission(sourceMode)
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             missing.add(Manifest.permission.RECORD_AUDIO);
         }
@@ -1308,10 +1350,10 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             missing.add(Manifest.permission.POST_NOTIFICATIONS);
         }
         if (missing.isEmpty()) {
-            then.run();
+            ensureShizukuReady(then);
             return;
         }
-        pendingAction = then;
+        pendingAction = () -> ensureShizukuReady(then);
         requestPermissions(missing.toArray(new String[0]), REQ_PERMS);
     }
 
@@ -1329,6 +1371,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             }
         }
         if (!recordGranted) {
+            pendingAction = null;
             GlassToast.show(this, "需要录音权限才能采集音频", true);
             return;
         }
@@ -1345,6 +1388,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         if (requestCode != REQ_PROJECTION) {
             return;
         }
+        AutoCastAccessibilityService.disarm();
         if (resultCode != RESULT_OK || data == null) {
             GlassToast.show(this, "已取消录屏授权，无法捕获内部音频", true);
             return;
@@ -1395,8 +1439,9 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                         devices.size() == 2
                                 && prefs.getString("stereo_left_host", "")
                                 .equals(devices.get(1).host))
-                .putExtra(CastingService.EXTRA_INTERNAL, sourceMode == 0)
-                .putExtra(CastingService.EXTRA_ROOT, sourceMode == 2)
+                .putExtra(CastingService.EXTRA_INTERNAL, sourceMode == SourceMode.INTERNAL)
+                .putExtra(CastingService.EXTRA_SHIZUKU, sourceMode == SourceMode.SHIZUKU)
+                .putExtra(CastingService.EXTRA_ROOT, sourceMode == SourceMode.ROOT)
                 .putExtra(CastingService.EXTRA_LATENCY, playbackDelayFrames())
                 .putExtra(CastingService.EXTRA_GLOW, chkGlow.isChecked());
         if (data != null) {
@@ -1738,12 +1783,147 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
 
     private void selectSourceMode(int index) {
         int previous = sourceMode;
-        sourceMode = Math.max(0, Math.min(2, index));
-        prefs.edit().putInt(PREF_LAST_SOURCE_MODE, sourceMode).apply();
+        sourceMode = SourceMode.clamp(index);
+        SourceMode.save(this, sourceMode);
         updateSourceUi();
-        if (sourceMode == 2 && previous != 2
+        if (sourceMode == SourceMode.SHIZUKU && previous != SourceMode.SHIZUKU) {
+            requestShizukuPermission();
+        }
+        if (sourceMode == SourceMode.ROOT && previous != SourceMode.ROOT
                 && !rootPermissionGranted && !rootPermissionChecking) {
             requestRootPermission();
+        }
+    }
+
+    private void onAccessibilitySwitchChanged(boolean checked) {
+        if (prefs == null) {
+            return;
+        }
+        prefs.edit().putBoolean(AutoCastAccessibilityService.PREF_AUTO_CAST, checked).apply();
+        if (checked && !AutoCastAccessibilityService.isEnabled(this)) {
+            GlassToast.show(this, "请在无障碍设置中开启「响投自动投屏」", false);
+            openAccessibilitySettings();
+            return;
+        }
+        if (!checked) {
+            AutoCastAccessibilityService.disarm();
+        }
+        refreshAccessibilityToggle();
+    }
+
+    private void openAccessibilitySettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Throwable e) {
+            Diag.log("accessibility", "打开无障碍设置失败: " + e.getMessage());
+            GlassToast.show(this, "无法打开无障碍设置，请到系统设置中手动开启", true);
+        }
+    }
+
+    private void refreshAccessibilityToggle() {
+        if (accessibilityBlock == null || accessibilitySwitch == null || prefs == null) {
+            return;
+        }
+        boolean show = sourceMode == SourceMode.INTERNAL;
+        accessibilityBlock.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) {
+            return;
+        }
+        boolean serviceEnabled = AutoCastAccessibilityService.isEnabled(this);
+        boolean wanted = prefs.getBoolean(AutoCastAccessibilityService.PREF_AUTO_CAST, false);
+        syncingAccessibility = true;
+        accessibilitySwitch.setChecked(wanted && serviceEnabled);
+        syncingAccessibility = false;
+        if (accessibilityHint != null) {
+            if (!wanted) {
+                accessibilityHint.setText(serviceEnabled
+                        ? "自动选择已关闭；系统无障碍服务仍开启，可到系统设置中关闭"
+                        : "授权后自动选择「整个屏幕」并确认系统投屏，无需停留在响投界面");
+            } else if (!serviceEnabled) {
+                accessibilityHint.setText("尚未授权，请到系统无障碍设置中开启「响投自动投屏」");
+            } else {
+                accessibilityHint.setText("已授权，启动内部音频时会自动选择「整个屏幕」");
+            }
+        }
+    }
+
+    private void ensureShizukuReady(Runnable then) {
+        if (sourceMode != SourceMode.SHIZUKU) {
+            then.run();
+            return;
+        }
+        if (!ShizukuAccess.isBinderAvailable()) {
+            pendingAction = null;
+            GlassToast.show(this, ShizukuAccess.unavailableMessage(), true);
+            return;
+        }
+        if (ShizukuAccess.hasPermission()) {
+            then.run();
+            return;
+        }
+        pendingAction = then;
+        requestShizukuPermission();
+    }
+
+    private void requestShizukuPermission() {
+        if (shizukuPermissionChecking) {
+            return;
+        }
+        if (!ShizukuAccess.isBinderAvailable()) {
+            pendingAction = null;
+            GlassToast.show(this, ShizukuAccess.unavailableMessage(), true);
+            return;
+        }
+        if (ShizukuAccess.hasPermission()) {
+            if (sourceMode == SourceMode.SHIZUKU) {
+                GlassToast.show(this, "Shizuku 已授权", false);
+                Runnable action = pendingAction;
+                pendingAction = null;
+                if (action != null) {
+                    action.run();
+                }
+            }
+            return;
+        }
+        try {
+            if (Shizuku.shouldShowRequestPermissionRationale()) {
+                pendingAction = null;
+                GlassToast.show(this,
+                        "Shizuku 权限已被拒绝，请到 Shizuku 中允许「响投」后再试。",
+                        true);
+                return;
+            }
+            shizukuPermissionChecking = true;
+            GlassToast.show(this, "正在请求 Shizuku 权限，请允许「响投」", false);
+            Shizuku.requestPermission(REQ_SHIZUKU);
+        } catch (Throwable e) {
+            shizukuPermissionChecking = false;
+            pendingAction = null;
+            Diag.log("shizuku", "请求 Shizuku 权限失败: " + e.getMessage());
+            GlassToast.show(this, "请求 Shizuku 权限失败：" + e.getMessage(), true);
+        }
+    }
+
+    private void onShizukuPermissionResult(int requestCode, int grantResult) {
+        if (requestCode != REQ_SHIZUKU) {
+            return;
+        }
+        shizukuPermissionChecking = false;
+        boolean granted = grantResult == PackageManager.PERMISSION_GRANTED;
+        if (!granted) {
+            pendingAction = null;
+            GlassToast.show(this,
+                    "Shizuku 授权被拒绝。请在 Shizuku 中允许「响投」再选择该音源。",
+                    true);
+            return;
+        }
+        GlassToast.show(this, "Shizuku 权限已授予", false);
+        Runnable action = pendingAction;
+        pendingAction = null;
+        if (sourceMode == SourceMode.SHIZUKU && action != null) {
+            action.run();
         }
     }
 
@@ -1770,7 +1950,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                     audioPage.refresh(channelPair());
                 }
 
-                if (sourceMode == 2) {
+                if (sourceMode == SourceMode.ROOT) {
                     GlassToast.show(MainActivity.this,
                             result.granted ? "Root 权限已授予"
                                     : "Root 授权失败：" + result.message,
@@ -1781,10 +1961,11 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     private void updateSourceUi() {
-        sourceMode = Math.max(0, Math.min(2, sourceMode));
+        sourceMode = SourceMode.clamp(sourceMode);
         if (sourceControl.getSelected() != sourceMode) {
             sourceControl.setSelected(sourceMode, false);
         }
+        refreshAccessibilityToggle();
     }
 
     private void refreshState() {
@@ -2002,6 +2183,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         if (!appStarted) {
             return;
         }
+        refreshAccessibilityToggle();
         CastCoordinator.get().setCallback(this);
         refreshState();
         if (bottomNav != null && bottomNav.getSelectedTab() != currentPage) {
@@ -2096,6 +2278,13 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         }
         if (audioPage != null) {
             audioPage.onHidden();
+        }
+        if (shizukuPermissionListener != null) {
+            try {
+                Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener);
+            } catch (Throwable ignored) {
+            }
+            shizukuPermissionListener = null;
         }
         CastCoordinator.get().setCallback(null);
         if (discovery != null) {

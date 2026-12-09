@@ -338,6 +338,43 @@
                 android:layout_height="52dp"
                 android:contentDescription="播放源" />
 
+            <LinearLayout
+                android:id="@+id/accessibility_block"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <com.shengqiong.glow.glass.GlassSwitch
+                    android:id="@+id/switch_auto_cast"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_liquid_tile"
+                    android:fontFamily="@font/noto_sans_sc_bold"
+                    android:gravity="start|center_vertical"
+                    android:minHeight="52dp"
+                    android:paddingStart="16dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="64dp"
+                    android:paddingBottom="8dp"
+                    android:text="启用无障碍功能"
+                    android:textColor="@color/text"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/accessibility_hint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginEnd="16dp"
+                    android:lineSpacingExtra="2dp"
+                    android:text="授权后自动选择「整个屏幕」并确认系统投屏，无需停留在响投界面"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
         </LinearLayout>
     </ScrollView>
 

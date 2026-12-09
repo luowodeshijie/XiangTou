@@ -2,10 +2,6 @@ package com.shengqiong.glow.airplay
 
 import java.io.ByteArrayOutputStream
 
-/**
- * 将底层 AP2 帧拼成一条完整 RTSP 响应。
- * 单独拆出来是为了能对“响应跨帧、Content-Length 不完整、裸 bplist”等情况做单测。
- */
 class RtspFrameAssembler(
     private val readFrame: () -> ByteArray,
     private val onSplit: (String) -> Unit = {},

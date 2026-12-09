@@ -38,10 +38,6 @@ object AlacCodec {
         return created
     }
 
-    /**
-     * 释放当前线程持有的 native ALAC encoder。
-     * 每个投送会话线程结束时必须调用，否则线程退出后 native 堆内存不会释放。
-     */
     fun releaseCurrentThreadEncoder() {
         val handle = nativeEncoder.get()
         if (handle != null && handle != 0L) {

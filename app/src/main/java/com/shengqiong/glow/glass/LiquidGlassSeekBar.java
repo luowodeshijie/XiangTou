@@ -69,8 +69,7 @@ public final class LiquidGlassSeekBar extends SeekBar {
         setWillNotDraw(false);
         setSplitTrack(false);
         setThumbOffset(0);
-        // SeekBar 的默认背景/前景可能带系统主题的蓝色 ripple，按下时会在自绘轨道上
-        // 出现一块半透明方块；这里彻底清掉，只保留自绘的玻璃轨道和滑块。
+
         setBackground(null);
         setForeground(null);
         setDefaultFocusHighlightEnabled(false);
@@ -102,10 +101,6 @@ public final class LiquidGlassSeekBar extends SeekBar {
         applyThemeToPaints();
     }
 
-    /**
-     * 主题切换后 View 不一定重建（系统深浅色、分屏等场景），必须让自绘颜色跟着当前主题走，
-     * 否则深色白色滑块留在浅色背景上会变成“透明看不见”。
-     */
     private void applyThemeToPaints() {
         shadowPaint.setColor(dark ? 0x66000000 : 0x26000000);
         shadowPaint.setMaskFilter(new BlurMaskFilter(

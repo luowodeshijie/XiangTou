@@ -135,11 +135,11 @@ object MediaRemote {
 
     fun volumeControlAvailability(): ByteArray {
         val inner = Proto()
-            .number(1, 1L)                                   
-            .number(2, 3L)                         
+            .number(1, 1L)
+            .number(2, 3L)
             .bytes()
         val message = Proto()
-            .number(1, 17L)                                        
+            .number(1, 17L)
             .block(22, inner)
             .bytes()
         return BplistWriter.write(
@@ -153,14 +153,14 @@ object MediaRemote {
 
     fun clientUpdatesConfig(): ByteArray {
         val inner = Proto()
-            .number(1, 0L)                    
-            .number(2, 0L)                       
-            .number(3, 1L)                   
-            .number(4, 0L)                     
-            .number(5, 0L)                         
+            .number(1, 0L)
+            .number(2, 0L)
+            .number(3, 1L)
+            .number(4, 0L)
+            .number(5, 0L)
             .bytes()
         val message = Proto()
-            .number(1, 16L)                                  
+            .number(1, 16L)
             .block(21, inner)
             .bytes()
         return BplistWriter.write(

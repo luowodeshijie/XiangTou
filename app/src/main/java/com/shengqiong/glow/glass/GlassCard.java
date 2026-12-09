@@ -72,7 +72,7 @@ public class GlassCard extends LiquidGlass {
     }
 
     static boolean isNight(Context context) {
-        // 跟随应用内外观选择，而不是只看系统 uiMode；强制深色时玻璃参数也要变深。
+
         return ThemeMode.isDark(context);
     }
 

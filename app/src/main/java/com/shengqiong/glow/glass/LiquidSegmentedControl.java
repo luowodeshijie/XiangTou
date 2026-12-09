@@ -78,13 +78,13 @@ public final class LiquidSegmentedControl extends GlassCard {
         indicator.setClickable(false);
         indicator.setFocusable(false);
         indicator.setGlassRadiusDp(22f);
-        // 选中胶囊用品牌蓝做高对比，并保留一层玻璃色散；深浅色各用一套颜色。
+
         indicator.setGlassTint(context.getColor(R.color.segment_selected_end),
                 dark ? 0.90f : 0.94f);
         indicator.setGlassDim(0f);
         indicator.setGlassDispersion(dark ? 0.10f : 0f);
         if (!dark) {
-            // 浅色背景会把色散放大成黄/青彩边，选中胶囊改成更干净的平面玻璃。
+
             setGlassDispersion(0f);
             setGlassBlurDp(2.5f);
             setGlassRefractionDp(6f, -10f);
@@ -110,8 +110,7 @@ public final class LiquidSegmentedControl extends GlassCard {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        // 主题重建后 indicator 偶尔会保留空的硬件显示列表；用父级画一层同色胶囊兜底，
-        // 保证首次进入音频页就能看到选中态，而不是要点一下才出现。
+
         drawSelectionLayer(canvas);
     }
 
@@ -278,6 +277,12 @@ public final class LiquidSegmentedControl extends GlassCard {
     }
 
     @Override
+    public boolean onInterceptTouchEvent(MotionEvent event) {
+
+        return isEnabled() && !labels.isEmpty();
+    }
+
+    @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!isEnabled() || labels.isEmpty()) {
             return false;
@@ -290,6 +295,10 @@ public final class LiquidSegmentedControl extends GlassCard {
                 dragging = false;
                 cancelAnimator();
                 setPressed(true);
+                ViewParent downParent = getParent();
+                if (downParent != null) {
+                    downParent.requestDisallowInterceptTouchEvent(true);
+                }
                 Haptics.press(this);
                 indicator.animate().cancel();
                 indicator.animate().scaleX(1.035f).scaleY(0.955f)
@@ -300,6 +309,13 @@ public final class LiquidSegmentedControl extends GlassCard {
             case MotionEvent.ACTION_MOVE: {
                 float dx = event.getX() - downX;
                 float dy = event.getY() - downY;
+                if (!dragging && Math.abs(dy) > touchSlop && Math.abs(dy) > Math.abs(dx)) {
+
+                    ViewParent verticalParent = getParent();
+                    if (verticalParent != null) {
+                        verticalParent.requestDisallowInterceptTouchEvent(false);
+                    }
+                }
                 if (!dragging && Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) {
                     dragging = true;
                     ViewParent moveParent = getParent();
@@ -310,7 +326,7 @@ public final class LiquidSegmentedControl extends GlassCard {
                 if (dragging) {
                     float raw = (event.getX() - padding) / Math.max(1f, segmentWidth);
                     position = Math.max(0f, Math.min(labels.size() - 1f, raw));
-                    int nearest = Math.round(position);
+                    int nearest = indexAt(position);
                     if (nearest != selected) {
                         selected = nearest;
                         updateTextColors();
@@ -332,10 +348,10 @@ public final class LiquidSegmentedControl extends GlassCard {
                         .start();
                 int next;
                 if (dragging) {
-                    next = Math.round(position);
+                    next = indexAt(position);
                 } else {
                     float raw = (event.getX() - padding) / Math.max(1f, segmentWidth);
-                    next = Math.round(Math.max(0f, Math.min(labels.size() - 1f, raw)));
+                    next = indexAt(raw);
                 }
                 boolean changed = next != selectedAtDown;
                 setSelected(next, true);
@@ -363,6 +379,16 @@ public final class LiquidSegmentedControl extends GlassCard {
                 return true;
         }
         return super.onTouchEvent(event);
+    }
+
+    private int indexAt(float raw) {
+        int count = labels.size();
+        if (count <= 0) {
+            return 0;
+        }
+
+        int index = (int) Math.floor(raw);
+        return Math.max(0, Math.min(count - 1, index));
     }
 
     @Override

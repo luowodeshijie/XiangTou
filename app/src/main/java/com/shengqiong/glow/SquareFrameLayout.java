@@ -22,12 +22,19 @@ public final class SquareFrameLayout extends FrameLayout {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int widthMode = MeasureSpec.getMode(widthMeasureSpec);
         int width = MeasureSpec.getSize(widthMeasureSpec);
+        int heightMode = MeasureSpec.getMode(heightMeasureSpec);
+        int height = MeasureSpec.getSize(heightMeasureSpec);
         if (widthMode == MeasureSpec.UNSPECIFIED) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
             return;
         }
-        super.onMeasure(widthMeasureSpec,
-                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY));
-        setMeasuredDimension(getMeasuredWidth(), getMeasuredWidth());
+        int side = width;
+        if (heightMode != MeasureSpec.UNSPECIFIED) {
+            side = Math.min(side, height);
+        }
+        super.onMeasure(
+                MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY));
+        setMeasuredDimension(side, side);
     }
 }

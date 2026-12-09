@@ -1,28 +1,4 @@
-/*
- * Copyright (c) 2011 Apple Inc. All rights reserved.
- *
- * @APPLE_APACHE_LICENSE_HEADER_START@
- * 
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- * 
- *     http://www.apache.org/licenses/LICENSE-2.0
- * 
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- * 
- * @APPLE_APACHE_LICENSE_HEADER_END@
- */
 
-//
-//  EndianPortable.c
-//
-//  Copyright 2011 Apple Inc. All rights reserved.
-//
 
 #include <stdio.h>
 #include "EndianPortable.h"
@@ -101,7 +77,7 @@ float SwapFloat32BtoN(float in)
 		float f;
 		int32_t i;
 	} x;
-	x.f = in;	
+	x.f = in;
 	x.i = BSWAP32(x.i);
 	return x.f;
 #else
@@ -116,7 +92,7 @@ float SwapFloat32NtoB(float in)
 		float f;
 		int32_t i;
 	} x;
-	x.f = in;	
+	x.f = in;
 	x.i = BSWAP32(x.i);
 	return x.f;
 #else
@@ -131,7 +107,7 @@ double SwapFloat64BtoN(double in)
 		double f;
 		int64_t i;
 	} x;
-	x.f = in;	
+	x.f = in;
 	x.i = BSWAP64(x.i);
 	return x.f;
 #else
@@ -146,7 +122,7 @@ double SwapFloat64NtoB(double in)
 		double f;
 		int64_t i;
 	} x;
-	x.f = in;	
+	x.f = in;
 	x.i = BSWAP64(x.i);
 	return x.f;
 #else

@@ -12,15 +12,15 @@ Stream audio from an Android phone to HomePod and HomePod mini on the same Wi-Fi
 **Free · No ads · No account · Local network audio streaming.**  
 **Sound Glow · Full Siri control · Albums, tracks, and artwork synced with Apple.**
 
-[Download 1.3.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.3.0) · [Features](#features) · [Build from source](#build)
+[Download 1.4.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.4.0) · [Features](#features) · [Build from source](#build)
 
-> This repository is the Apache-2.0 source release of XiangTou 1.3.0. It contains the complete business logic, AirPlay 2 protocol implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
+> This repository is the Apache-2.0 source release of XiangTou 1.4.0. It contains the complete business logic, AirPlay 2 protocol implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
 
 ## Core experience
 
 ### Sound Glow
 
-Display ambient light that responds to the colors and rhythm of what's playing. When the glow is turned off, the track title and artist are still sent to HomePod.
+On supported HomePod models, album artwork colors and rhythm are mapped to an on-screen glow in real time: music is not only heard, but seen. When the glow is turned off, the track title and artist are still sent to HomePod.
 
 ### Full Siri control
 
@@ -81,7 +81,7 @@ Extra buffer adds delay on top of the mode baseline (default 0); the slider is d
 
 ## Installation
 
-The Git repository does not contain a signed APK; the 1.3.0 installer is published as a [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.3.0) asset. See the next section to build from source.
+The Git repository does not contain a signed APK; the 1.4.0 installer is published as a [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.4.0) asset. See the next section to build from source.
 
 The open-source build uses the package name `com.shengqiong.glow.oss` and is signed with the project release JKS; it will not overwrite other builds using the package name `com.shengqiong.glow`. APKs with the same package name but different signatures cannot be installed over each other.
 
@@ -168,7 +168,7 @@ tools/test/                                     local protocol and audio test sc
 
 ## Version
 
-Current source version: `1.3.0` (`versionCode 31`).
+Current source version: `1.4.0` (`versionCode 37`).
 
 ## License
 

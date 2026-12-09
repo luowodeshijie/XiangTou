@@ -238,9 +238,8 @@ public final class PlayerPage {
             ViewGroup.LayoutParams old = stage.getLayoutParams();
             if (old instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) old;
-                if (lp.width != maxSide || lp.height != maxSide) {
+                if (lp.width != maxSide) {
                     lp.width = maxSide;
-                    lp.height = maxSide;
                     lp.gravity = Gravity.CENTER_HORIZONTAL;
                     stage.setLayoutParams(lp);
                     stage.post(this::layoutStage);
@@ -602,7 +601,7 @@ public final class PlayerPage {
         new GlassDialog.Builder(activity, backdrop)
                 .title("播放页")
                 .message("歌名、歌手和封面来自 Android 当前播放器；播放控制直接发送给当前播放器。")
-                .positive("知道了", null)
+                .positive("关闭", null)
                 .show();
     }
 

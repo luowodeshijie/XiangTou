@@ -12,9 +12,9 @@
 **免费 · 无广告 · 无账号 · 局域网音频传输。**  
 **声音光晕 · 完整的 Siri 控制 · 专辑、歌曲与封面同 Apple 同步。**
 
-[下载 1.3.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.3.0) · [功能](#功能) · [从源码构建](#构建)
+[下载 1.4.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.4.0) · [功能](#功能) · [从源码构建](#构建)
 
-> 本仓库是响投 1.3.0 的 Apache-2.0 源码发行，包含完整业务代码、AirPlay 2 协议实现、资源与本地构建脚本。开源构建使用包名 `com.shengqiong.glow.oss`，应用显示名称为「响投」；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。
+> 本仓库是响投 1.4.0 的 Apache-2.0 源码发行，包含完整业务代码、AirPlay 2 协议实现、资源与本地构建脚本。开源构建使用包名 `com.shengqiong.glow.oss`，应用显示名称为「响投」；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。
 
 ## 核心体验
 
@@ -81,7 +81,7 @@
 
 ## 安装
 
-Git 仓库本身不存放已签名 APK；1.3.0 的安装包作为 [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.3.0) 附件发布。从源码构建见下一节。
+Git 仓库本身不存放已签名 APK；1.4.0 的安装包作为 [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.4.0) 附件发布。从源码构建见下一节。
 
 开源版使用包名 `com.shengqiong.glow.oss`，签名沿用项目发布 JKS；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。同包名但不同签名的 APK 不能互相覆盖安装。
 
@@ -168,7 +168,7 @@ tools/test/                                     协议与音频的本地测试�
 
 ## 版本
 
-当前源码版本：`1.3.0`（`versionCode 31`）。
+当前源码版本：`1.4.0`（`versionCode 37`）。
 
 ## 许可证
 
