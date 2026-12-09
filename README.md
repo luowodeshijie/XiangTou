@@ -166,6 +166,51 @@ tools/test/                                     协议与音频的本地测试�
 - 运行日志默认关闭；开启后仅保存在本机，可由用户主动导出 ZIP 或清除。
 - 诊断 ZIP 包含设备型号、系统版本、应用版本、连接与协议日志，不包含音频内容。
 
+## 无障碍服务配置声明
+
+响投包含一个可选的无障碍服务 `AutoCastAccessibilityService`，仅用于在用户主动开始内部音频投送时，自动把 Android 系统投屏弹窗的范围切换为「整个屏幕」并点击确认按钮。该服务默认关闭，必须在系统设置中手动启用；未启用时仍可手动选择投屏范围并投送。
+
+- 服务类：`com.shengqiong.glow.AutoCastAccessibilityService`
+- 系统权限：`android.permission.BIND_ACCESSIBILITY_SERVICE`
+- 配置文件：`app/src/main/res/xml/accessibility_service_config.xml`
+- 监听事件：`typeWindowStateChanged`、`typeWindowContentChanged`
+- 能力声明：启用 `canRetrieveWindowContent`、`flagRetrieveInteractiveWindows`、`flagReportViewIds`，用于读取当前窗口和交互窗口的控件树，定位「整个屏幕」「下一步」「开始」等按钮。
+- 触发时机：仅在应用开始内部音频投送后的 30 秒内，且检测到系统投屏范围弹窗时处理事件；其他时间收到的事件会直接忽略。
+- 数据边界：不读取屏幕像素，不采集输入内容，不保存或上传窗口内容；关闭开关或撤回无障碍权限后立即停止。
+- 关闭方式：系统设置 → 无障碍 → 已下载的应用 → 响投 → 关闭「响投自动投屏」。
+
+**AndroidManifest.xml 中的服务声明**
+
+```xml
+<service
+    android:name="com.shengqiong.glow.AutoCastAccessibilityService"
+    android:exported="true"
+    android:icon="@drawable/ic_airplay"
+    android:label="@string/accessibility_service_label"
+    android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+    <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+    </intent-filter>
+    <meta-data
+        android:name="android.accessibilityservice"
+        android:resource="@xml/accessibility_service_config" />
+</service>
+```
+
+**accessibility_service_config.xml**
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_service_description"
+    android:isAccessibilityTool="true"
+    android:notificationTimeout="100" />
+```
+
 ## 版本
 
 当前源码版本：`1.4.0`（`versionCode 37`）。

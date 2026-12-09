@@ -166,6 +166,51 @@ tools/test/                                     local protocol and audio test sc
 - Runtime logging is off by default; when enabled, logs stay on the device and can be exported as a ZIP or cleared by the user.
 - Diagnostics ZIP includes device model, OS version, app version, connection and protocol logs; it does not include audio content.
 
+## Accessibility service configuration
+
+XiangTou includes an optional accessibility service, `AutoCastAccessibilityService`, used only when the user starts internal audio casting: it selects “Entire screen” in the Android system cast dialog and confirms the system prompt. The service is off by default and must be enabled manually in system settings. Without it, casting still works with manual range selection.
+
+- Service class: `com.shengqiong.glow.AutoCastAccessibilityService`
+- System permission: `android.permission.BIND_ACCESSIBILITY_SERVICE`
+- Configuration: `app/src/main/res/xml/accessibility_service_config.xml`
+- Events: `typeWindowStateChanged`, `typeWindowContentChanged`
+- Capabilities: `canRetrieveWindowContent`, `flagRetrieveInteractiveWindows`, and `flagReportViewIds` are enabled to read the node tree of the active and interactive windows and locate buttons such as “Entire screen”, “Next”, and “Start”.
+- Activation window: events are handled only within 30 seconds after internal audio casting starts and only when a system cast-range dialog is detected; events received outside this window are ignored.
+- Data boundary: it does not read screen pixels, collect input, or save/upload window content; disabling the switch or revoking accessibility permission stops it immediately.
+- To disable: Settings → Accessibility → Downloaded apps → XiangTou → turn off “XiangTou Auto Cast”.
+
+**Service declaration in AndroidManifest.xml**
+
+```xml
+<service
+    android:name="com.shengqiong.glow.AutoCastAccessibilityService"
+    android:exported="true"
+    android:icon="@drawable/ic_airplay"
+    android:label="@string/accessibility_service_label"
+    android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+    <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+    </intent-filter>
+    <meta-data
+        android:name="android.accessibilityservice"
+        android:resource="@xml/accessibility_service_config" />
+</service>
+```
+
+**accessibility_service_config.xml**
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_service_description"
+    android:isAccessibilityTool="true"
+    android:notificationTimeout="100" />
+```
+
 ## Version
 
 Current source version: `1.4.0` (`versionCode 37`).
