@@ -14,9 +14,7 @@ import com.shengqiong.glow.glass.SpringInterpolator;
 
 import android.Manifest;
 import android.animation.ValueAnimator;
-import android.app.Activity;
 import android.app.NotificationManager;
-import android.app.Service;
 import android.app.StatusBarManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -39,7 +37,6 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.service.quicksettings.TileService;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -586,7 +583,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                         try {
                             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                         } catch (Exception e) {
-                            return "1.4.0";
+                            return "1.5.0";
                         }
                     }
 
@@ -905,13 +902,6 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
 
     private String deviceKey(DeviceScanner.Device device) {
         return device.host + ":" + device.port;
-    }
-
-    private void refreshDeviceList() {
-        devices.clear();
-        updateCastButton();
-        deviceList.removeAllViews();
-        deviceEmpty.setVisibility(View.VISIBLE);
     }
 
     private void toggleSelect(DeviceScanner.Device device) {

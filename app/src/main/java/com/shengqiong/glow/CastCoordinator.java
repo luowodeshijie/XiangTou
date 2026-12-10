@@ -565,10 +565,10 @@ public final class CastCoordinator {
                 || layout == ChannelLayout.CUSTOM) && devices.size() > 1;
         final List<DeviceScanner.Device> targets = new ArrayList<>(devices);
         channelDelayActive = targets.size() > 1;
-        final String groupUuid = targets.size() > 1 && !independentMulti
+        final String groupUuid = !independentMulti
                 ? UUID.randomUUID().toString().toUpperCase(Locale.ROOT) : "";
         long ssrcValue = -1L;
-        if (targets.size() > 1 && !independentMulti) {
+        if (!independentMulti) {
             ssrcValue = System.nanoTime() & 0xFFFFFFFFL;
             if (ssrcValue == 0L) {
                 ssrcValue = 1L;
@@ -743,10 +743,22 @@ public final class CastCoordinator {
                                 lastMetaDurationMs, lastMetaPositionMs);
                     }
 
-                    if (targets.size() > 1) {
-
-                        session.setMultiSelectAirPlay(!independentMulti);
+                    if (independentMulti) {
+                        session.setMultiSelectAirPlay(true);
                         session.setGroupContainsGroupLeader(false);
+                        String independentGroupUuid =
+                                UUID.randomUUID().toString().toUpperCase(Locale.ROOT);
+                        session.setGroupUuid(independentGroupUuid);
+                        long independentSsrc = System.nanoTime() & 0xFFFFFFFFL;
+                        if (independentSsrc == 0L) independentSsrc = 1L;
+                        session.setSsrc(independentSsrc);
+                        Diag.log("cast", "独立组 " + device.name + " groupUUID="
+                                + independentGroupUuid + " ssrc=" + independentSsrc);
+                    } else if (targets.size() > 1) {
+                        session.setMultiSelectAirPlay(true);
+                        session.setGroupContainsGroupLeader(false);
+                        session.setGroupUuid(groupUuid);
+                        session.setSsrc(groupSsrc);
 
                         boolean dmap = !device.groupMember
                                 && (i == 0 || device.name.contains("(2)"));
@@ -757,9 +769,12 @@ public final class CastCoordinator {
                                 + " for " + device.name
                                 + " (groupMember=" + device.groupMember
                                 + ", index=" + i + ")");
+                    } else {
+                        session.setMultiSelectAirPlay(true);
+                        session.setGroupContainsGroupLeader(false);
+                        session.setGroupUuid(groupUuid);
+                        session.setSsrc(groupSsrc);
                     }
-                    session.setGroupUuid(independentMulti ? "" : groupUuid);
-                    session.setSsrc(independentMulti ? -1L : groupSsrc);
                     list.add(session);
                 }
                 sessions = list;
@@ -799,8 +814,19 @@ public final class CastCoordinator {
                     ring.resetWithSilence(livePlaybackDelayFrames);
                 }
 
-                List<String> peers = new ArrayList<>();
-                if (!independentMulti && ready.size() > 1) {
+                if (independentMulti) {
+                    for (ReceiverSession s : ready) {
+                        List<String> peers = new ArrayList<>();
+                        peers.add(s.device.host);
+                        String lip = s.localIp();
+                        if (lip != null && !peers.contains(lip)) {
+                            peers.add(lip);
+                        }
+                        s.setPeerAddresses(peers);
+                    }
+                    Diag.log("cast", "多设备独立模式：每台完整立体声，独立 groupUUID，peer-list=2");
+                } else {
+                    List<String> peers = new ArrayList<>();
                     for (ReceiverSession s : ready) {
                         if (!peers.contains(s.device.host)) {
                             peers.add(s.device.host);
@@ -810,16 +836,15 @@ public final class CastCoordinator {
                             peers.add(lip);
                         }
                     }
+                    for (ReceiverSession s : ready) {
+                        s.setPeerAddresses(peers);
+                    }
+                    Diag.log("cast", "组同步: groupUUID=" + groupUuid
+                            + "，peers=" + peers.size() + "，ssrc=" + groupSsrc);
                 }
-                for (ReceiverSession s : ready) {
-                    s.setPeerAddresses(peers);
-                }
-                Diag.log("cast", independentMulti
-                        ? "多设备独立模式：每台完整立体声，独立 groupUUID，peers=0"
-                        : "组同步: groupUUID=" + groupUuid
-                        + "，peers=" + peers.size() + "，ssrc=" + groupSsrc);
 
-                StartGate gate = ready.size() > 1 ? new StartGate(ready.size()) : null;
+                StartGate gate = !independentMulti && ready.size() > 1
+                        ? new StartGate(ready.size()) : null;
                 if (gate != null) {
                     for (ReceiverSession s : ready) {
                         s.setStartGate(gate);
@@ -1126,12 +1151,6 @@ public final class CastCoordinator {
                               long durationMs, long positionMs) {
         for (ReceiverSession s : sessions) {
             s.setMetadata(title, artist, album, artworkJpeg, durationMs, positionMs);
-        }
-    }
-
-    private void clearRemoteMetadata() {
-        for (ReceiverSession s : sessions) {
-            s.setMetadata("", "", "", null);
         }
     }
 

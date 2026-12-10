@@ -60,7 +60,7 @@ public final class UpdateCenter {
             if (!result.notes.trim().isEmpty()) {
                 message.append("\n\n").append(result.notes.trim());
             } else {
-                message.append("\n\n更新内容请查看 GitHub Release 页面。");
+                message.append("\n\n详情请查看 GitHub Release 页面。");
             }
             message.append("\n\n下载后直接覆盖安装即可，应用数据会保留。");
             String url = result.apkUrl == null || result.apkUrl.trim().isEmpty()

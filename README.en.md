@@ -12,9 +12,9 @@ Stream audio from an Android phone to HomePod and HomePod mini on the same Wi-Fi
 **Free · No ads · No account · Local network audio streaming.**  
 **Sound Glow · Full Siri control · Albums, tracks, and artwork synced with Apple.**
 
-[Download 1.4.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.4.0) · [Features](#features) · [Build from source](#build)
+[Download 1.5.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.5.0) · [Features](#features) · [Build from source](#build)
 
-> This repository is the Apache-2.0 source release of XiangTou 1.4.0. It contains the complete business logic, AirPlay 2 protocol implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
+> This repository is the Apache-2.0 source release of XiangTou 1.5.0. It contains the complete business logic, AirPlay 2 protocol implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
 
 ## Core experience
 
@@ -81,7 +81,7 @@ Extra buffer adds delay on top of the mode baseline (default 0); the slider is d
 
 ## Installation
 
-The Git repository does not contain a signed APK; the 1.4.0 installer is published as a [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.4.0) asset. See the next section to build from source.
+The Git repository does not contain a signed APK; the 1.5.0 installer is published as a [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.5.0) asset. See the next section to build from source.
 
 The open-source build uses the package name `com.shengqiong.glow.oss` and is signed with the project release JKS; it will not overwrite other builds using the package name `com.shengqiong.glow`. APKs with the same package name but different signatures cannot be installed over each other.
 
@@ -166,54 +166,9 @@ tools/test/                                     local protocol and audio test sc
 - Runtime logging is off by default; when enabled, logs stay on the device and can be exported as a ZIP or cleared by the user.
 - Diagnostics ZIP includes device model, OS version, app version, connection and protocol logs; it does not include audio content.
 
-## Accessibility service configuration
+## Current version
 
-XiangTou includes an optional accessibility service, `AutoCastAccessibilityService`, used only when the user starts internal audio casting: it selects “Entire screen” in the Android system cast dialog and confirms the system prompt. The service is off by default and must be enabled manually in system settings. Without it, casting still works with manual range selection.
-
-- Service class: `com.shengqiong.glow.AutoCastAccessibilityService`
-- System permission: `android.permission.BIND_ACCESSIBILITY_SERVICE`
-- Configuration: `app/src/main/res/xml/accessibility_service_config.xml`
-- Events: `typeWindowStateChanged`, `typeWindowContentChanged`
-- Capabilities: `canRetrieveWindowContent`, `flagRetrieveInteractiveWindows`, and `flagReportViewIds` are enabled to read the node tree of the active and interactive windows and locate buttons such as “Entire screen”, “Next”, and “Start”.
-- Activation window: events are handled only within 30 seconds after internal audio casting starts and only when a system cast-range dialog is detected; events received outside this window are ignored.
-- Data boundary: it does not read screen pixels, collect input, or save/upload window content; disabling the switch or revoking accessibility permission stops it immediately.
-- To disable: Settings → Accessibility → Downloaded apps → XiangTou → turn off “XiangTou Auto Cast”.
-
-**Service declaration in AndroidManifest.xml**
-
-```xml
-<service
-    android:name="com.shengqiong.glow.AutoCastAccessibilityService"
-    android:exported="true"
-    android:icon="@drawable/ic_airplay"
-    android:label="@string/accessibility_service_label"
-    android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-    <intent-filter>
-        <action android:name="android.accessibilityservice.AccessibilityService" />
-    </intent-filter>
-    <meta-data
-        android:name="android.accessibilityservice"
-        android:resource="@xml/accessibility_service_config" />
-</service>
-```
-
-**accessibility_service_config.xml**
-
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
-    android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
-    android:canRetrieveWindowContent="true"
-    android:description="@string/accessibility_service_description"
-    android:isAccessibilityTool="true"
-    android:notificationTimeout="100" />
-```
-
-## Version
-
-Current source version: `1.4.0` (`versionCode 37`).
+Current source version: `1.5.0` (`versionCode 49`).
 
 ## License
 

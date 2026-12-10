@@ -12,8 +12,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 OUT="$ROOT/build"
 APK_NAME="${APK_NAME:-XiangTou.apk}"
-VERSION_CODE="${VERSION_CODE:-37}"
-VERSION_NAME="${VERSION_NAME:-1.4.0}"
+VERSION_CODE="${VERSION_CODE:-49}"
+VERSION_NAME="${VERSION_NAME:-1.5.0}"
 KOTLIN_SRC="$ROOT/app/src/main/java/com/shengqiong/glow/airplay"
 KOTLIN_OUT="$OUT/kotlin"
 KOTLIN_STDLIB="$ROOT/tools/lib/kotlin-stdlib.jar"
@@ -61,6 +61,9 @@ echo "==> dex"
 find "$OUT/classes" "$KOTLIN_OUT" -name '*.class' > "$OUT/classes.txt"
 echo "$KOTLIN_STDLIB" >> "$OUT/classes.txt"
 for jar in "$SHIZUKU_LIB"/*.jar; do
+  case "$jar" in
+    *shizuku-annotation-*) continue ;;
+  esac
   echo "$jar" >> "$OUT/classes.txt"
 done
 "$BT/d8" --release --min-api 29 --lib "$PLATFORM" \

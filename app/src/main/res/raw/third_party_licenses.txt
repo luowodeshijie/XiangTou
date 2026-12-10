@@ -1,6 +1,6 @@
 声明与许可
 
-响投 1.4.0 · Apache-2.0 开源构建 · versionCode 37
+响投 · Apache-2.0 开源构建
 
 本应用是响投的 Apache-2.0 开源构建，应用显示名称为「响投」，使用独立包名 com.shengqiong.glow.oss。源代码、构建脚本与资源随项目仓库提供，可自行编译、修改和分发。
 
@@ -402,7 +402,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 如项目仓库中另有 LICENSE 或 NOTICE 文件，以仓库中的版本为准。
 
 
-3. Apple ALAC
+4. Shizuku API
+
+项目：https://github.com/RikkaApps/Shizuku
+版权：Copyright (c) RikkaApps
+许可证：Apache License 2.0
+使用范围：tools/lib/shizuku 下的 Shizuku API、AIDL、Provider、Shared 组件编译进 APK；shizuku-annotation 仅用于编译，不进入 APK。该注解包中的 AndroidX Annotation 同样使用 Apache License 2.0。
+许可证文本：同上 Apache License 2.0。
+
+5. Apple ALAC
 
 项目：https://github.com/macosforge/alac
 版权：Copyright (c) 2011 Apple Inc.
@@ -425,7 +433,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
-4. LLVM libc++
+6. LLVM libc++
 
 组件：LLVM libc++
 版权：Copyright (c) The LLVM Project contributors

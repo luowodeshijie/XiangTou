@@ -3,7 +3,6 @@ package com.shengqiong.glow;
 import com.shengqiong.glow.glass.GlassToast;
 import com.shengqiong.glow.glass.GlassBinder;
 
-import android.app.Activity;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;

@@ -26,7 +26,6 @@ public final class AutoCastAccessibilityService extends AccessibilityService {
     private static final long ARM_TIMEOUT_MS = 30_000L;
     private static volatile long armedUntil;
     private static volatile long lastAttemptAt;
-    private static volatile long lastLogAt;
     private static volatile long lastSelectorClickAt;
     private static volatile long lastEntireClickAt;
     private static volatile long lastNextClickAt;

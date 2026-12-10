@@ -2,7 +2,6 @@ package com.shengqiong.glow.airplay
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.charset.Charset
 
 object BplistReader {
     sealed interface Val {

@@ -121,26 +121,3 @@ object AlacCodec {
         }
     }
 }
-
-object TestTone {
-
-    fun sineChunks(freqHz: Double, seconds: Double, amplitude: Double = 0.5): List<ShortArray> {
-        val total = (AlacCodec.SAMPLE_RATE * seconds).toInt()
-        val chunks = ArrayList<ShortArray>()
-        var buf = ShortArray(AlacCodec.FRAMES_PER_PACKET * 2)
-        var bi = 0
-        for (i in 0 until total) {
-            val t = i.toDouble() / AlacCodec.SAMPLE_RATE
-            val s = (Math.sin(2.0 * Math.PI * freqHz * t) * amplitude * 32767.0).toInt()
-                .coerceIn(-32768, 32767).toShort()
-            buf[bi++] = s
-            buf[bi++] = s
-            if (bi == buf.size) {
-                chunks.add(buf)
-                buf = ShortArray(AlacCodec.FRAMES_PER_PACKET * 2)
-                bi = 0
-            }
-        }
-        return chunks
-    }
-}

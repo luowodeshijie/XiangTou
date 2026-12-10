@@ -4,7 +4,6 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
@@ -16,7 +15,6 @@ public final class TileLaunchActivity extends Activity {
 
     private static final int REQ_MIC = 4101;
     private static final int REQ_PROJECTION = 4102;
-    private static final String PREFS = "shengqiong";
 
     private List<DeviceScanner.Device> devices;
     private int sourceMode;

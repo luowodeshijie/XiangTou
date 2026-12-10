@@ -6,7 +6,6 @@ import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
-import android.os.Build;
 import android.view.View;
 
 import com.shengqiong.glow.R;

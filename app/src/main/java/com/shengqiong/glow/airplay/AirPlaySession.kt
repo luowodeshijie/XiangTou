@@ -1166,8 +1166,8 @@ class AirPlaySession(
             }
 
             startGate?.arrive()
-            if (startGate != null && peerAddresses.size >= 2) {
-                startGate.awaitAllReady(8000L)
+            if (peerAddresses.size >= 2) {
+                startGate?.awaitAllReady(8000L)
                 sendSetPeers()
             }
             val epochNtp = when {

@@ -178,69 +178,6 @@ public final class HomePodRouteProviderService extends MediaRoute2ProviderServic
                 .build();
     }
 
-    private void syncDefaultSession() {
-        if (routeDevices.isEmpty()) {
-            releaseAllSessions();
-            return;
-        }
-
-        if (awaitingSystemOutput || CastCoordinator.get().isSuspended()) {
-            return;
-        }
-
-        String preferred = activeRouteId;
-        if (preferred == null || !routeDevices.containsKey(preferred)) {
-            preferred = routeDevices.keySet().iterator().next();
-        }
-        activeRouteId = preferred;
-
-        if (defaultSessionId == null) {
-            defaultSessionId = DEFAULT_SESSION_ID;
-            RoutingSessionInfo.Builder builder = new RoutingSessionInfo.Builder(
-                    defaultSessionId, getPackageName())
-                    .setName("响投")
-                    .setVolumeHandling(MediaRoute2Info.PLAYBACK_VOLUME_VARIABLE)
-                    .setVolumeMax(100)
-                    .setVolume(sessionVolume(preferred));
-            builder.addSelectedRoute(preferred);
-            addSelectableRoutes(builder, preferred);
-            RoutingSessionInfo info = builder.build();
-            sessions.put(defaultSessionId, info);
-            try {
-                notifySessionCreated(REQUEST_ID_NONE, info);
-                Diag.log(TAG, "主动发布系统输出会话: 当前 " + preferred
-                        + " client=" + info.getClientPackageName());
-                focusRoute(preferred);
-            } catch (Throwable e) {
-
-                sessions.remove(defaultSessionId);
-                defaultSessionId = null;
-                Diag.log(TAG, "主动发布系统输出会话失败: " + e.getMessage());
-            }
-            return;
-        }
-
-        RoutingSessionInfo old = sessions.get(defaultSessionId);
-        if (old == null) {
-            defaultSessionId = null;
-            return;
-        }
-        RoutingSessionInfo.Builder builder = new RoutingSessionInfo.Builder(old)
-                .clearSelectedRoutes()
-                .clearSelectableRoutes()
-                .setVolume(sessionVolume(preferred));
-        builder.addSelectedRoute(preferred);
-        addSelectableRoutes(builder, preferred);
-        RoutingSessionInfo updated = builder.build();
-        sessions.put(defaultSessionId, updated);
-        try {
-            notifySessionUpdated(updated);
-            focusRoute(preferred);
-        } catch (Throwable e) {
-            Diag.log(TAG, "更新系统输出会话失败: " + e.getMessage());
-        }
-    }
-
     private void addSelectableRoutes(RoutingSessionInfo.Builder builder, String selected) {
         for (String route : routeDevices.keySet()) {
             if (!TextUtils.equals(route, selected)) {

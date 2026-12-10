@@ -6,7 +6,6 @@ import android.net.nsd.NsdServiceInfo;
 
 import com.shengqiong.glow.airplay.DacpIdentity;
 
-import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;

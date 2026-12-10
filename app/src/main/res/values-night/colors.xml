@@ -2,12 +2,7 @@
 <resources>
 
     <color name="bg">#FF000000</color>
-    <color name="bg_2">#FF1C1C1E</color>
-    <color name="surface">#CC1C1C1E</color>
-    <color name="surface_2">#E62C2C2E</color>
-    <color name="stroke">#A6545458</color>
     <color name="accent">#FF0A84FF</color>
-    <color name="accent_2">#FF5E5CE6</color>
     <color name="text">#FFFFFFFF</color>
     <color name="text_secondary">#99EBEBF5</color>
     <color name="text_tertiary">#4DEBEBF5</color>
@@ -19,7 +14,6 @@
     <color name="ok">#FF30D158</color>
     <color name="warn">#FFFF9F0A</color>
     <color name="err">#FFFF453A</color>
-    <color name="control_bg">#FF000000</color>
     <color name="segment_selected_start">#FF167BD8</color>
     <color name="segment_selected_end">#FF0050B0</color>
     <color name="segment_selected_stroke">#99FFFFFF</color>
