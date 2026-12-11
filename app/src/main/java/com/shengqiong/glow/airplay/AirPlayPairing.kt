@@ -3,15 +3,27 @@ package com.shengqiong.glow.airplay
 import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.SecureRandom
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 object AirPlayPairing {
     private const val TAG = "airplay"
+    private val passwordCredentials = ConcurrentHashMap<String, HapSession.PairCredentials>()
 
     open class PairingFailed(step: String, reason: String) : Exception("$step: $reason")
 
     class PinRequired(step: String, reason: String) : PairingFailed(step, reason)
 
     class WrongPin(reason: String) : PairingFailed("pair-setup (PIN)", reason)
+
+    class PasswordRequired(step: String, reason: String) : PairingFailed(step, reason)
+
+    class PairingBackoff(
+        step: String,
+        reason: String,
+        val retryAfterSeconds: Int = 60,
+    ) : PairingFailed(step, reason)
 
     class Established(
         val socket: Socket,
@@ -21,7 +33,15 @@ object AirPlayPairing {
         val localIp: String,
     )
 
-    fun connect(host: String, port: Int, readTimeoutMs: Int = 12000): Established {
+    fun connect(host: String, port: Int, readTimeoutMs: Int = 12000): Established =
+        connect(host, port, readTimeoutMs, "")
+
+    fun connect(
+        host: String,
+        port: Int,
+        readTimeoutMs: Int,
+        password: String,
+    ): Established {
         ProtocolLog.log("[$TAG] step 1: TCP connect $host:$port")
         val socket = Socket()
         try {
@@ -37,17 +57,14 @@ object AirPlayPairing {
 
         try {
 
-            ProtocolLog.log("[$TAG] step 2a: POST /pair-pin-start (参考流程)")
-            val pinResp = runCatching {
-                postRaw(host, input, output, "POST /pair-pin-start HTTP/1.1", ByteArray(0))
-            }.getOrNull()
-            ProtocolLog.log(
-                "[$TAG] /pair-pin-start -> ${pinResp?.statusLine ?: "<failed>"} " +
-                    "(body ${pinResp?.body?.size ?: 0}B)",
-            )
 
-            ProtocolLog.log("[$TAG] step 2: POST /pair-setup M1")
-            var resp = postPairSetup(host, input, output, m1Body(), "M1")
+            ProtocolLog.log(
+                "[$TAG] step 2: POST /pair-setup M1 (transient, " +
+                    "SRP password=${if (password.isEmpty()) "fixed PIN 3939" else "${password.length} chars"})",
+            )
+            var resp = postPairSetup(host, input, output,
+                m1Body(transient = true), "M1",
+                password = password)
             if (resp.status == 470) {
 
                 throw PinRequired("step 2 (M1)", "receiver requires PIN pairing (HTTP 470)")
@@ -55,7 +72,9 @@ object AirPlayPairing {
             var entries = handlePairResponse(resp, "M1")
             if (entries == null) {
                 ProtocolLog.log("[$TAG] M1 rejected — retrying M1 once")
-                resp = postPairSetup(host, input, output, m1Body(), "M1-retry")
+                resp = postPairSetup(host, input, output,
+                    m1Body(transient = true), "M1-retry",
+                    password = password)
                 if (resp.status == 470) {
                     throw PinRequired("step 2 (M1)", "receiver requires PIN pairing (HTTP 470)")
                 }
@@ -82,7 +101,8 @@ object AirPlayPairing {
 
             ProtocolLog.log("[$TAG] step 3: SRP compute + POST /pair-setup M3")
             val eph = SrpClient.newEphemeral()
-            val keys = SrpClient.compute(salt, bBytes, eph.a)
+            val srpPassword = if (password.isEmpty()) SrpClient.PIN else password
+            val keys = SrpClient.compute(salt, bBytes, eph.a, srpPassword)
             ProtocolLog.log(
                 "[$TAG] SRP: A=${eph.aPub.size}B K=${keys.k64.size}B " +
                     "M1proof=${keys.m1.size}B",
@@ -94,7 +114,8 @@ object AirPlayPairing {
                     Tlv8.PROOF to keys.m1,
                 ),
             )
-            resp = postPairSetup(host, input, output, m3, "M3")
+            resp = postPairSetup(host, input, output, m3, "M3",
+                password = password)
             entries = handlePairResponse(resp, "M3")
                 ?: throw PairingFailed("step 3 (M3)", "rejected (see log)")
             val serverProof = Tlv8.first(entries, Tlv8.PROOF)
@@ -153,6 +174,59 @@ object AirPlayPairing {
         return Established(socket, channel, secret, socket.localAddress.hostAddress)
     }
 
+
+    fun connectWithPassword(
+        host: String,
+        port: Int,
+        readTimeoutMs: Int,
+        password: String,
+        usePasswordPin: Boolean,
+    ): Established {
+        val cached = passwordCredentials[host]
+        if (cached != null) {
+            try {
+                ProtocolLog.log("[$TAG] 尝试复用已配对的 HAP 凭据 $host:$port")
+                return connectVerified(
+                    host, port, cached,
+                    HapSession.ControllerIdentity(cached.controllerSeed, cached.controllerId),
+                )
+            } catch (e: Exception) {
+                ProtocolLog.log("[$TAG] 复用配对失败，重新配对: ${e.message}")
+                passwordCredentials.remove(host)
+            }
+        }
+        val seed = ByteArray(32)
+        SecureRandom().nextBytes(seed)
+        val identity = HapSession.ControllerIdentity(seed, UUID.randomUUID().toString())
+        val pin = if (usePasswordPin) password else SrpClient.PIN
+        ProtocolLog.log("[$TAG] 正常配对使用 PIN 来源=" +
+            if (usePasswordPin) "AirPlay 密码" else "默认 3939")
+        val creds = pairSetupWithPin(host, port, identity, password) { pin }
+        val established = connectVerified(host, port, creds, identity)
+        passwordCredentials[host] = creds
+        return established
+    }
+
+
+    fun credentialsFor(host: String): String? =
+        passwordCredentials[host]?.toStoredString()
+
+
+    fun connectWithStoredCredentials(
+        host: String,
+        port: Int,
+        readTimeoutMs: Int,
+        stored: String,
+    ): Established {
+        val creds = HapSession.PairCredentials.parse(stored)
+            ?: throw PairingFailed("pair-verify", "stored pairing credentials are invalid")
+        val identity = HapSession.ControllerIdentity(creds.controllerSeed, creds.controllerId)
+        ProtocolLog.log("[$TAG] pair-verify with stored credentials $host:$port")
+        val established = connectVerified(host, port, creds, identity)
+        passwordCredentials[host] = creds
+        return established
+    }
+
     private fun openSocket(host: String, port: Int): Socket {
         val socket = Socket()
         try {
@@ -165,10 +239,66 @@ object AirPlayPairing {
         return socket
     }
 
+
+    fun probePasswordRequired(host: String, port: Int, timeoutMs: Int = 2500): Boolean? {
+        val socket = Socket()
+        return try {
+            socket.connect(InetSocketAddress(host, port), timeoutMs)
+            socket.soTimeout = timeoutMs
+            val out = socket.getOutputStream()
+            val dacp = "%016X".format(SecureRandom().nextLong())
+            val req = "GET /info RTSP/1.0\r\n" +
+                "CSeq: 1\r\n" +
+                "User-Agent: AirPlay/999.0.0\r\n" +
+                "DACP-ID: " + dacp + "\r\n" +
+                "Client-Instance: " + dacp + "\r\n" +
+                "Content-Length: 0\r\n\r\n"
+            out.write(req.toByteArray(Charsets.UTF_8))
+            out.flush()
+            val resp = readHttpResponse(socket.getInputStream())
+            if (resp.status != 200 || resp.body.isEmpty()) {
+                ProtocolLog.log("[$TAG] /info probe: HTTP ${resp.status}, body ${resp.body.size}B")
+                return null
+            }
+            val root = BplistReader.read(resp.body) as? BplistReader.Val.Dict
+            if (root == null) {
+                ProtocolLog.log("[$TAG] /info probe: response is not a bplist dict")
+                return null
+            }
+            val flags = root.int("statusFlags")
+            if (flags != null) {
+                val required = (flags and 0x80L) != 0L
+                ProtocolLog.log("[$TAG] /info probe: statusFlags=0x" +
+                    flags.toString(16) + " passwordRequired=" + required)
+                return required
+            }
+            when (val pw = root.map["pw"]) {
+                is BplistReader.Val.BoolV -> {
+                    ProtocolLog.log("[$TAG] /info probe: pw=${pw.b}")
+                    pw.b
+                }
+                is BplistReader.Val.IntV -> {
+                    ProtocolLog.log("[$TAG] /info probe: pw=${pw.v}")
+                    pw.v != 0L
+                }
+                else -> {
+                    ProtocolLog.log("[$TAG] /info probe: no statusFlags/pw in response")
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            ProtocolLog.log("[$TAG] /info probe failed: ${e.message}")
+            null
+        } finally {
+            try { socket.close() } catch (_: Exception) {}
+        }
+    }
+
     fun pairSetupWithPin(
         host: String,
         port: Int,
         identity: HapSession.ControllerIdentity,
+        password: String = "",
         pinProvider: () -> String?,
     ): HapSession.PairCredentials {
         ProtocolLog.log("[$TAG] PIN pair-setup: TCP connect $host:$port")
@@ -176,23 +306,14 @@ object AirPlayPairing {
         val input = socket.getInputStream()
         val output = socket.getOutputStream()
         try {
-            ProtocolLog.log("[$TAG] PIN pair-setup: POST /pair-pin-start (HKP 3)")
-            val pinResp = runCatching {
-                postRaw(host, input, output, "POST /pair-pin-start HTTP/1.1", ByteArray(0), hkp = 3)
-            }.getOrNull()
-            ProtocolLog.log(
-                "[$TAG] /pair-pin-start -> ${pinResp?.statusLine ?: "<failed>"} " +
-                    "— the receiver should now show a code",
-            )
-
-            ProtocolLog.log("[$TAG] PIN pair-setup: POST /pair-setup M1 (no transient flag)")
+            ProtocolLog.log("[$TAG] PIN pair-setup: POST /pair-setup M1 (Apple HKP 3, no transient flag)")
             val m1 = Tlv8.encode(
                 listOf(
                     Tlv8.METHOD to byteArrayOf(0x00),
                     Tlv8.STATE to byteArrayOf(0x01),
                 ),
             )
-            var resp = postPairSetup(host, input, output, m1, "PIN-M1", hkp = 3)
+            var resp = postPairSetup(host, input, output, m1, "PIN-M1", hkp = 3, password = password)
             var entries = handlePairResponse(resp, "PIN-M1")
                 ?: throw PairingFailed("PIN pair-setup (M1)", "rejected (HTTP ${resp.status})")
             val salt = Tlv8.first(entries, Tlv8.SALT)
@@ -230,7 +351,7 @@ object AirPlayPairing {
                     Tlv8.PROOF to keys.m1,
                 ),
             )
-            resp = postPairSetup(host, input, output, m3, "PIN-M3", hkp = 3)
+            resp = postPairSetup(host, input, output, m3, "PIN-M3", hkp = 3, password = password)
 
             val m4 = decodeTlv(resp.body)
             val m4Error = m4?.let { Tlv8.first(it, Tlv8.ERROR) }?.firstOrNull()?.toInt()?.and(0xFF)
@@ -262,7 +383,7 @@ object AirPlayPairing {
                     Tlv8.ENCRYPTED_DATA to HapSession.buildM5Encrypted(identity, keys.k64),
                 ),
             )
-            resp = postPairSetup(host, input, output, m5, "PIN-M5", hkp = 3)
+            resp = postPairSetup(host, input, output, m5, "PIN-M5", hkp = 3, password = password)
             entries = handlePairResponse(resp, "PIN-M6")
                 ?: throw PairingFailed("PIN pair-setup (M6)", "rejected (HTTP ${resp.status})")
             val encData = Tlv8.first(entries, Tlv8.ENCRYPTED_DATA)
@@ -348,16 +469,24 @@ object AirPlayPairing {
     private fun decodeTlv(body: ByteArray): List<Pair<Int, ByteArray>>? =
         runCatching { Tlv8.decode(body) }.getOrNull()
 
-    private fun m1Body(): ByteArray = Tlv8.encode(
-        listOf(
+    private fun m1Body(transient: Boolean = true): ByteArray {
+        val tlvs = mutableListOf<Pair<Int, ByteArray>>(
             Tlv8.METHOD to byteArrayOf(0x00),
             Tlv8.STATE to byteArrayOf(0x01),
+        )
+        if (transient) {
+            tlvs.add(Tlv8.FLAGS to byteArrayOf(Tlv8.FLAG_TRANSIENT_PAIRING.toByte()))
+        }
+        ProtocolLog.log("[$TAG] M1 flags: " + if (transient) "transient" else "normal/password")
+        return Tlv8.encode(tlvs)
+    }
 
-            Tlv8.FLAGS to byteArrayOf(Tlv8.FLAG_TRANSIENT_PAIRING.toByte()),
-        ),
+    private data class HttpResp(
+        val statusLine: String,
+        val status: Int,
+        val body: ByteArray,
+        val headers: Map<String, String> = emptyMap(),
     )
-
-    private data class HttpResp(val statusLine: String, val status: Int, val body: ByteArray)
 
     private fun postPairSetup(
         host: String,
@@ -366,8 +495,10 @@ object AirPlayPairing {
         body: ByteArray,
         label: String,
         hkp: Int = 4,
+        password: String = "",
     ): HttpResp {
-        val resp = postRaw(host, input, output, "POST /pair-setup HTTP/1.1", body, hkp)
+        val resp = postRaw(host, input, output, "POST /pair-setup HTTP/1.1", body, hkp,
+            password)
         ProtocolLog.log(
             "[$TAG] $label -> ${resp.statusLine} (body ${resp.body.size}B) " +
                 "TLV[${Tlv8.summary(runCatching { Tlv8.decode(resp.body) }.getOrElse { emptyList() })}]",
@@ -381,8 +512,10 @@ object AirPlayPairing {
         output: java.io.OutputStream,
         body: ByteArray,
         label: String,
+        password: String = "",
     ): HttpResp {
-        val resp = postRaw(host, input, output, "POST /pair-verify HTTP/1.1", body, hkp = 3)
+        val resp = postRaw(host, input, output, "POST /pair-verify HTTP/1.1", body, hkp = 3,
+            password = password)
         ProtocolLog.log(
             "[$TAG] $label -> ${resp.statusLine} (body ${resp.body.size}B) " +
                 "TLV[${Tlv8.summary(runCatching { Tlv8.decode(resp.body) }.getOrElse { emptyList() })}]",
@@ -397,18 +530,49 @@ object AirPlayPairing {
         requestLine: String,
         body: ByteArray,
         hkp: Int = 4,
+        password: String = "",
     ): HttpResp {
-        val head =
-            "$requestLine\r\n" +
-                "Host: $host\r\n" +
+        var resp = sendRaw(host, input, output, requestLine, body, hkp, null)
+        if (resp.status == 401 && password.isNotEmpty()) {
+            val challenge = resp.headers["www-authenticate"]
+            val auth = challenge?.let { HttpAuth.build(requestLine, it, password) }
+            if (auth != null) {
+                ProtocolLog.log("[$TAG] $requestLine -> 401, retry with auth")
+                try {
+                    resp = sendRaw(host, input, output, requestLine, body, hkp, auth)
+                } catch (e: Exception) {
+                    throw PasswordRequired(
+                        "auth retry ($requestLine)",
+                        e.message ?: "receiver rejected the password",
+                    )
+                }
+            }
+        }
+        return resp
+    }
 
-                "User-Agent: AirPlay/550.10\r\n" +
-                "X-Apple-HKP: $hkp\r\n" +
-                "Content-Type: application/octet-stream\r\n" +
-                "Content-Length: ${body.size}\r\n" +
-                "Connection: keep-alive\r\n" +
-                "\r\n"
-        output.write(head.toByteArray(Charsets.UTF_8))
+    private fun sendRaw(
+        host: String,
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        requestLine: String,
+        body: ByteArray,
+        hkp: Int,
+        authorization: String?,
+    ): HttpResp {
+        val sb = StringBuilder()
+        sb.append(requestLine).append("\r\n")
+        sb.append("Host: ").append(host).append("\r\n")
+        sb.append("User-Agent: AirPlay/550.10\r\n")
+        sb.append("X-Apple-HKP: ").append(hkp).append("\r\n")
+        sb.append("Content-Type: application/octet-stream\r\n")
+        sb.append("Content-Length: ").append(body.size).append("\r\n")
+        sb.append("Connection: keep-alive\r\n")
+        if (authorization != null) {
+            sb.append("Authorization: ").append(authorization).append("\r\n")
+        }
+        sb.append("\r\n")
+        output.write(sb.toString().toByteArray(Charsets.UTF_8))
         output.write(body)
         output.flush()
         return readHttpResponse(input)
@@ -439,13 +603,26 @@ object AirPlayPairing {
         val statusLine = lines.firstOrNull() ?: ""
         val status = statusLine.split(" ").getOrNull(1)?.toIntOrNull() ?: -1
         var contentLength = -1
+        val headers = LinkedHashMap<String, String>()
         for (ln in lines.drop(1)) {
             val i = ln.indexOf(':')
-            if (i > 0 && ln.substring(0, i).trim().equals("Content-Length", ignoreCase = true)) {
-                contentLength = ln.substring(i + 1).trim().toIntOrNull() ?: -1
+            if (i <= 0) {
+                continue
+            }
+            val key = ln.substring(0, i).trim().lowercase()
+            val value = ln.substring(i + 1).trim()
+            headers[key] = value
+            if (key == "content-length") {
+                contentLength = value.toIntOrNull() ?: -1
             }
         }
-        if (contentLength < 0) throw java.io.IOException("no Content-Length in response ($statusLine)")
+        if (contentLength < 0) {
+            if (status == 401 || status == 204) {
+                contentLength = 0
+            } else {
+                throw java.io.IOException("no Content-Length in response ($statusLine)")
+            }
+        }
         val body = ByteArray(contentLength)
         var off = 0
         while (off < contentLength) {
@@ -453,10 +630,13 @@ object AirPlayPairing {
             if (r < 0) throw java.io.EOFException("connection closed reading response body")
             off += r
         }
-        return HttpResp(statusLine, status, body)
+        return HttpResp(statusLine, status, body, headers)
     }
 
     private fun handlePairResponse(resp: HttpResp, label: String): List<Pair<Int, ByteArray>>? {
+        if (resp.status == 401) {
+            throw PasswordRequired(label, "receiver requires an AirPlay password (401)")
+        }
         if (resp.status != 200) {
             ProtocolLog.log("[$TAG] $label: HTTP ${resp.status} — rejected")
             return null
@@ -469,6 +649,28 @@ object AirPlayPairing {
         if (err != null && err.isNotEmpty()) {
             val code = err[0].toInt() and 0xFF
             ProtocolLog.log("[$TAG] $label: TLV error ${Tlv8.errorName(code)}")
+            when (code) {
+                0x02 -> throw PasswordRequired(
+                    label,
+                    "receiver rejected the pairing password (SRP authentication)",
+                )
+                0x03 -> {
+                    val delayBytes = Tlv8.first(entries, Tlv8.RETRY_DELAY)
+                    var delay = 60
+                    if (delayBytes != null && delayBytes.isNotEmpty() && delayBytes.size <= 4) {
+                        var value = 0L
+                        for (i in delayBytes.indices) {
+                            value = value or ((delayBytes[i].toLong() and 0xFFL) shl (8 * i))
+                        }
+                        if (value in 1L..86400L) delay = value.toInt()
+                    }
+                    throw PairingBackoff(
+                        label,
+                        "receiver is rate-limiting pairing; retry after ${delay}s",
+                        delay,
+                    )
+                }
+            }
             return null
         }
         val state = Tlv8.first(entries, Tlv8.STATE)?.firstOrNull()?.toInt()?.and(0xFF)

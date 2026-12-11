@@ -108,6 +108,21 @@ public final class AudioBuffer {
         return count / 2 + pendingSilenceFrames;
     }
 
+
+    public synchronized int dropOldestFrames(int frames) {
+        if (frames <= 0) {
+            return 0;
+        }
+        int samples = Math.min(frames * 2, count);
+        samples &= ~1;
+        if (samples <= 0) {
+            return 0;
+        }
+        readPos = (readPos + samples) & (buf.length - 1);
+        count -= samples;
+        return samples / 2;
+    }
+
     public synchronized int audioFrames() {
         return count / 2;
     }

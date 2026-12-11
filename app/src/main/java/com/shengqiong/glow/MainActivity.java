@@ -27,13 +27,16 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.RenderEffect;
 import android.graphics.drawable.Icon;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.Shader;
 import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.service.quicksettings.TileService;
 import android.text.InputType;
@@ -42,6 +45,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
@@ -50,6 +54,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.CompoundButton;
+import android.widget.CheckBox;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -137,6 +142,9 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private String rootPermissionError;
     private boolean casting;
     private List<DeviceScanner.Device> pendingDevices;
+    private boolean passwordPromptShowing;
+    private boolean pairingBackoffShowing;
+    private volatile boolean passwordRequiredPending;
     private Runnable pendingAction;
     private final java.util.Set<String> selected = new java.util.LinkedHashSet<>();
     private final java.util.List<String> restoredHosts = new ArrayList<>();
@@ -583,7 +591,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                         try {
                             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                         } catch (Exception e) {
-                            return "1.5.0";
+                            return "1.6.0";
                         }
                     }
 
@@ -793,7 +801,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                     || "AirPlay 设备".equals(old.name) ? device.name : old.name;
             DeviceScanner.Device merged = new DeviceScanner.Device(
                     name, old.host, old.port, model, old.codecs, old.encryption,
-                    old.txtSummary, old.groupMember || device.groupMember);
+                    old.txtSummary, old.groupMember || device.groupMember,
+                    old.requiresPassword || device.requiresPassword);
             devices.put(key, merged);
             restoreSelectionForDevice(device, key);
             updateSelectionRows();
@@ -814,8 +823,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         ImageView icon = row.findViewById(R.id.dev_icon);
 
         name.setText(device.name);
-        info.setText(device.displayModel() + " · " + device.host
-                + (device.groupMember ? " · 立体声成员" : ""));
+        info.setText(deviceInfoText(device));
         icon.setImageResource(device.isHomePodMini()
                 ? R.drawable.homepod_mini_glyph : R.drawable.homepod_glyph);
         row.setTag(key);
@@ -904,12 +912,30 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         return device.host + ":" + device.port;
     }
 
+    private String deviceInfoText(DeviceScanner.Device device) {
+        return device.displayModel() + " · " + device.host
+                + (device.groupMember ? " · 立体声成员" : "")
+                + (device.requiresPassword ? " · 需要密码" : "");
+    }
+
     private void toggleSelect(DeviceScanner.Device device) {
         if (casting) {
             GlassToast.show(this, "正在投送，先停止再改设备", false);
             return;
         }
-        String key = deviceKey(device);
+        DeviceScanner.Device current = devices.get(deviceKey(device));
+        if (current == null) {
+            for (DeviceScanner.Device candidate : devices.values()) {
+                if (candidate != null && candidate.host.equals(device.host)) {
+                    current = candidate;
+                    break;
+                }
+            }
+        }
+        if (current == null) {
+            current = device;
+        }
+        String key = deviceKey(current);
         if (selected.remove(key)) {
 
         } else {
@@ -928,6 +954,15 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             View row = deviceList.getChildAt(i);
             Object tag = row.getTag();
             boolean chosen = tag != null && selected.contains(tag.toString());
+            if (tag != null) {
+                DeviceScanner.Device current = devices.get(tag.toString());
+                if (current != null) {
+                    TextView info = row.findViewById(R.id.dev_info);
+                    if (info != null) {
+                        info.setText(deviceInfoText(current));
+                    }
+                }
+            }
             TextView action = row.findViewById(R.id.dev_action);
             if (action != null) {
                 action.setText(chosen ? "已选" : "");
@@ -1245,6 +1280,147 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 : "已拆散组合，下次选择这两台会再次询问是否组合", false);
     }
 
+    private void showPasswordDialog(DeviceScanner.Device device,
+                                    List<DeviceScanner.Device> devices) {
+        showPasswordDialog(device, devices, false, false);
+    }
+
+    private void showPasswordDialog(DeviceScanner.Device device,
+                                    List<DeviceScanner.Device> devices,
+                                    boolean wrongPassword,
+                                    boolean pairingRejected) {
+        if (passwordPromptShowing) {
+            return;
+        }
+        passwordPromptShowing = true;
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        input.setHint(wrongPassword || pairingRejected ? "请重新输入密码" : "请输入 AirPlay 密码");
+        input.setTextSize(16);
+        input.setTextColor(getColor(R.color.text));
+        input.setHintTextColor(getColor(R.color.muted));
+        input.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable inputBg = new GradientDrawable();
+        boolean dark = ThemeMode.isDark(this);
+        inputBg.setColor(dark ? 0x1AFFFFFF : 0x14000000);
+        inputBg.setCornerRadius(dp(12));
+        inputBg.setStroke(dp(1), dark ? 0x33FFFFFF : 0x1F000000);
+        input.setBackground(inputBg);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        CheckBox showPassword = new CheckBox(this);
+        showPassword.setText("显示密码");
+        showPassword.setTextSize(13);
+        showPassword.setTextColor(getColor(R.color.muted));
+        showPassword.setButtonTintList(android.content.res.ColorStateList.valueOf(
+                getColor(R.color.muted)));
+        showPassword.setOnCheckedChangeListener((buttonView, checked) -> {
+            int start = input.getSelectionStart();
+            int end = input.getSelectionEnd();
+            input.setInputType(InputType.TYPE_CLASS_TEXT
+                    | (checked ? 0 : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            input.setSelection(Math.max(0, Math.min(start, input.length())),
+                    Math.max(0, Math.min(end, input.length())));
+        });
+        LinearLayout.LayoutParams showParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        showParams.topMargin = dp(2);
+        box.addView(showPassword, showParams);
+
+        String title = pairingRejected
+                ? "配对失败"
+                : wrongPassword ? "AirPlay 密码错误" : "需要 AirPlay 密码";
+        String hint = "请填「家庭」App → 家庭设置 → 扬声器与电视 →「需要密码」中"
+                + "显示或设置的密码，不是 iPhone 锁屏密码。\n"
+                + "密码会保存在本机，下次连接同一设备时自动使用。";
+        String message = pairingRejected
+                ? device.name + " 配对没有通过，请重新输入密码后再连接。\n\n" + hint
+                : wrongPassword
+                ? device.name + " 拒绝了上次输入的密码，请重新输入。\n\n" + hint
+                : device.name + " 需要密码才能连接。\n\n" + hint;
+        if (isStereoPairTargets(devices)) {
+            message += "\n\n两台设备会使用同一个密码，只需输入一次。";
+        }
+
+        new GlassDialog.Builder(this, glassBackdrop)
+                .title(title)
+                .message(message)
+                .content(box)
+                .cancelable(false)
+                .positive("连接", () -> {
+                    String password = input.getText().toString().trim();
+                    if (password.isEmpty()) {
+                        GlassToast.show(this, "请输入密码", true);
+                        passwordPromptShowing = false;
+                        main.post(() -> showPasswordDialog(device, devices,
+                                wrongPassword, pairingRejected));
+                        return;
+                    }
+                    passwordPromptShowing = false;
+                    passwordRequiredPending = false;
+                    savePasswordForTargets(devices, device, password);
+                    Diag.log("password", "已保存密码 " + device.host + " / "
+                            + device.passwordIdentity() + "，长度=" + password.length());
+                    if (pairingRejected) {
+                        GlassToast.show(this,
+                                "密码已保存，正在重连；设备可能需约 30 秒解除配对限制",
+                                false);
+                    }
+                    connect(devices);
+                })
+                .negative("取消", () -> {
+                    passwordPromptShowing = false;
+                    passwordRequiredPending = false;
+                })
+                .show();
+        input.requestFocus();
+        input.postDelayed(() -> {
+            InputMethodManager imm =
+                    (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+            }
+        }, 180);
+    }
+
+    private boolean isStereoPairTargets(List<DeviceScanner.Device> devices) {
+        if (devices == null || devices.size() != 2) {
+            return false;
+        }
+        return ChannelLayout.STEREO == ChannelLayout.fromPref(
+                prefs.getString(ChannelLayout.PREF_KEY, "multi"));
+    }
+
+    private void savePasswordForTargets(List<DeviceScanner.Device> devices,
+                                        DeviceScanner.Device source,
+                                        String password) {
+        if (devices == null || devices.isEmpty()) {
+            AirPlayPasswordStore.save(this, source.host, source.passwordIdentity(), password);
+            return;
+        }
+        boolean sourceIsHomePod = source.isHomePod();
+        boolean stereoPair = isStereoPairTargets(devices);
+        for (DeviceScanner.Device device : devices) {
+            if (device == null) {
+                continue;
+            }
+            if (stereoPair
+                    || device.host.equals(source.host)
+                    || (sourceIsHomePod && device.isHomePod())) {
+                AirPlayPasswordStore.save(this, device.host,
+                        device.passwordIdentity(), password);
+            }
+        }
+    }
+
     private void connect(List<DeviceScanner.Device> devices) {
         if (devices == null || devices.isEmpty()) {
             return;
@@ -1393,6 +1569,41 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         return ChannelLayout.supports(layout, selected.size()) ? layout : ChannelLayout.MULTI;
     }
 
+    private void maybePromptBatteryWhitelist() {
+        if (prefs.getBoolean("battery_whitelist_prompted", false)) {
+            return;
+        }
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                return;
+            }
+        } catch (Throwable ignored) {
+        }
+        prefs.edit().putBoolean("battery_whitelist_prompted", true).apply();
+        new GlassDialog.Builder(this, glassBackdrop)
+                .title("让投送在后台更稳")
+                .message("系统可能在锁屏或切到后台后限制响投的投送连接。\n\n"
+                        + "建议把响投加入电池优化白名单，并在设置里打开「后台保活」。\n\n"
+                        + "路径：设置 → 电池 → 电池优化 → 响投 → 不限制。")
+                .positive("去设置", () -> {
+                    try {
+                        startActivity(new Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Throwable e) {
+                        try {
+                            startActivity(new Intent(
+                                    Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                        } catch (Throwable ignored) {
+                            GlassToast.show(this, "无法打开电池设置，请手动前往", true);
+                        }
+                    }
+                })
+                .negative("暂不", null)
+                .show();
+    }
+
     private void startCastService(List<DeviceScanner.Device> devices, int resultCode, Intent data) {
         if (devices == null || devices.isEmpty()) {
             return;
@@ -1408,7 +1619,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             names.append(d.name);
             encoded[i] = d.name + "\u0001" + d.host + "\u0001" + d.port + "\u0001"
                     + d.model + "\u0001" + d.codecs + "\u0001" + d.encryption + "\u0001"
-                    + d.txtSummary;
+                    + d.txtSummary + "\u0001" + (d.requiresPassword ? "1" : "0");
         }
         Intent intent = new Intent(this, CastingService.class)
                 .setAction(CastingService.ACTION_START)
@@ -1447,6 +1658,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         } else {
             startService(intent);
         }
+        main.postDelayed(this::maybePromptBatteryWhitelist, 1400L);
 
         main.postDelayed(() -> {
             if (casting && !isFinishing()) {
@@ -2355,6 +2567,13 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     @Override
     public void onSessionState(boolean active, String title, String sub) {
         main.post(() -> {
+            if (!passwordPromptShowing && sub != null && sub.contains("密码")
+                    && pendingDevices != null && !pendingDevices.isEmpty()) {
+                DeviceScanner.Device target = passwordTargetFromStatus(sub);
+                if (target != null) {
+                    showPasswordDialog(target, pendingDevices);
+                }
+            }
             casting = active;
             boolean connecting = title != null && title.contains("连接");
             setStatus(title, sub, connecting ? R.color.warn : (active ? R.color.ok : R.color.muted),
@@ -2364,6 +2583,144 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 audioPage.refresh(channelPair());
             }
         });
+    }
+
+    private DeviceScanner.Device passwordTargetFromStatus(String status) {
+        if (pendingDevices == null || pendingDevices.isEmpty()) {
+            return null;
+        }
+        for (DeviceScanner.Device device : pendingDevices) {
+            if (device.name != null && !device.name.isEmpty()
+                    && status.startsWith(device.name + "：")) {
+                return device;
+            }
+        }
+        for (DeviceScanner.Device device : pendingDevices) {
+            if (device.requiresPassword
+                    && AirPlayPasswordStore.get(this, device.host, device.passwordIdentity()).isEmpty()) {
+                return device;
+            }
+        }
+        return pendingDevices.size() == 1 ? pendingDevices.get(0) : null;
+    }
+
+    @Override
+    public void onPasswordRequired(List<DeviceScanner.Device> devices,
+                                   String deviceName, String host,
+                                   boolean wrongPassword, boolean pairingRejected) {
+        Diag.log("password", "设备请求密码 " + deviceName + " (" + host + ")"
+                + (wrongPassword ? "，上次密码错误" : "")
+                + (pairingRejected ? "，配对阶段认证失败" : ""));
+        main.post(() -> {
+            List<DeviceScanner.Device> targets = devices;
+            if (targets == null || targets.isEmpty()) {
+                targets = pendingDevices;
+            }
+            DeviceScanner.Device target = null;
+            if (targets != null) {
+                for (DeviceScanner.Device device : targets) {
+                    if (device != null && device.host.equals(host)) {
+                        target = device;
+                        break;
+                    }
+                }
+            }
+            if (target == null) {
+                for (DeviceScanner.Device device : this.devices.values()) {
+                    if (device != null && device.host.equals(host)) {
+                        target = device;
+                        break;
+                    }
+                }
+            }
+            if (target == null) {
+                return;
+            }
+            boolean stereoPair = isStereoPairTargets(targets);
+
+
+            if (!wrongPassword && !pairingRejected
+                    && !AirPlayPasswordStore.get(this, target.host,
+                    target.passwordIdentity()).isEmpty()) {
+                Diag.log("password", "已有保存密码，忽略重复弹窗 " + target.name);
+                return;
+            }
+            passwordRequiredPending = true;
+            if (wrongPassword) {
+                if (targets != null) {
+                    for (DeviceScanner.Device device : targets) {
+                        if (device != null
+                                && (stereoPair
+                                || device.host.equals(host)
+                                || device.isHomePod())) {
+                            AirPlayPasswordStore.clear(this, device.host,
+                                    device.passwordIdentity());
+                        }
+                    }
+                } else {
+                    AirPlayPasswordStore.clear(this, target.host,
+                            target.passwordIdentity());
+                }
+            }
+            if (targets == null || targets.isEmpty()) {
+                targets = new ArrayList<>();
+                targets.add(target);
+            }
+            showPasswordDialog(target, targets, wrongPassword, pairingRejected);
+        });
+    }
+
+    @Override
+    public void onPairingBackoff(List<DeviceScanner.Device> devices,
+                                 String deviceName, int retryAfterSeconds) {
+        Diag.log("password", "配对被限流 " + deviceName
+                + "，建议冷却 " + retryAfterSeconds + " 秒");
+        main.post(() -> {
+            if (pairingBackoffShowing) {
+                return;
+            }
+            List<DeviceScanner.Device> targets = devices;
+            if (targets == null || targets.isEmpty()) {
+                targets = pendingDevices;
+            }
+            if (targets == null || targets.isEmpty()) {
+                return;
+            }
+            pairingBackoffShowing = true;
+            showPairingBackoffDialog(new ArrayList<>(targets), deviceName,
+                    retryAfterSeconds);
+        });
+    }
+
+    private void showPairingBackoffDialog(List<DeviceScanner.Device> targets,
+                                          String deviceName, int retryAfterSeconds) {
+        String waitText = retryAfterSeconds >= 60
+                ? Math.max(1, (retryAfterSeconds + 59) / 60) + " 分钟"
+                : retryAfterSeconds + " 秒";
+        String message = deviceName + " 在配对第一步（pair-setup M1）就返回了 backoff。"
+                + "这说明 HomePod 正在限制配对，你输入的密码还没有被检查，所以不是密码错。\n\n"
+                + "HomePod 不会自己解除限制，请先重启它：\n"
+                + "1. 打开 iPhone「家庭」App，点这台 HomePod → 设置 → 重新启动 HomePod；\n"
+                + "2. 或者拔掉 HomePod 电源，等 10 秒再插上。\n\n"
+                + "重启完成后等 1 分钟，再点「我已重启，重试」。"
+                + "设备当前建议等待约 " + waitText + "。";
+        new GlassDialog.Builder(this, glassBackdrop)
+                .title("HomePod 正在限制配对")
+                .message(message)
+                .cancelable(false)
+                .positive("我已重启，重试", () -> {
+                    pairingBackoffShowing = false;
+                    for (DeviceScanner.Device device : targets) {
+                        if (device != null) {
+                            AirPlayPairingStore.clearBlocked(this, device.host,
+                                    device.passwordIdentity());
+                        }
+                    }
+                    Diag.log("password", "用户确认已重启 HomePod，清除限流冷却后重试");
+                    connect(targets);
+                })
+                .negative("取消", () -> pairingBackoffShowing = false)
+                .show();
     }
 
     @Override
@@ -2381,12 +2738,20 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             stopService(new Intent(MainActivity.this, CastingService.class));
             pendingDevices = null;
             casting = false;
-            setStatus("已断开", reason, R.color.err, false);
+            boolean needPassword = passwordPromptShowing || passwordRequiredPending;
+            if (needPassword) {
+                setStatus("需要密码", "请输入 AirPlay 密码后重新连接",
+                        R.color.warn, false);
+            } else {
+                setStatus("已断开", reason, R.color.err, false);
+            }
             updateCastButton();
             if (audioPage != null) {
                 audioPage.refresh(channelPair());
             }
-            GlassToast.show(MainActivity.this, reason, true);
+            if (!needPassword) {
+                GlassToast.show(MainActivity.this, reason, true);
+            }
         });
     }
 }

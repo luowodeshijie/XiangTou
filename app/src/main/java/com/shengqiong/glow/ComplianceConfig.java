@@ -4,7 +4,7 @@ import android.content.Context;
 
 public final class ComplianceConfig {
 
-    public static final String PRIVACY_VERSION = "1.5.0";
+    public static final String PRIVACY_VERSION = "1.6.0";
     public static final int PRIVACY_VERSION_CODE = 4;
     public static final String PRIVACY_CONSENT_KEY = "privacy_consent_version";
     public static final String PRIVACY_ASSET = "privacy_policy.txt";

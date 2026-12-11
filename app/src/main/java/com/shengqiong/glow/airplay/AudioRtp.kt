@@ -44,6 +44,12 @@ object AudioRtp {
     fun performanceLatencyFor(rate: Int): Int =
         rate * PERFORMANCE_LATENCY_MS / 1000
 
+    const val ULTRA_LATENCY_MS = 200
+    const val ULTRA_MULTI_LATENCY_MS = 225
+
+    fun ultraLatencyFor(rate: Int, multiDevice: Boolean = false): Int =
+        rate * (if (multiDevice) ULTRA_MULTI_LATENCY_MS else ULTRA_LATENCY_MS) / 1000
+
     const val WEAK_NETWORK_LATENCY_MS = 800
 
     fun weakNetworkLatencyFor(rate: Int): Int =

@@ -11,6 +11,7 @@ object Tlv8 {
     const val ENCRYPTED_DATA = 0x05
     const val STATE = 0x06
     const val ERROR = 0x07
+    const val RETRY_DELAY = 0x08
     const val SIGNATURE = 0x0A
     const val NAME = 0x11
     const val FLAGS = 0x13
@@ -72,5 +73,11 @@ object Tlv8 {
     }
 
     fun summary(entries: List<Pair<Int, ByteArray>>): String =
-        entries.joinToString(", ") { (t, v) -> "0x%02x=%dB".format(t, v.size) }
+        entries.joinToString(", ") { (t, v) ->
+            if (t == RETRY_DELAY && v.isNotEmpty()) {
+                "0x%02x=%dB(0x%s)".format(t, v.size, hex(v))
+            } else {
+                "0x%02x=%dB".format(t, v.size)
+            }
+        }
 }

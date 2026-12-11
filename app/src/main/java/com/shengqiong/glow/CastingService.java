@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 
 import java.lang.ref.WeakReference;
 
@@ -77,6 +78,7 @@ public class CastingService extends Service {
     private volatile boolean foregroundStarted;
     private String notificationName;
     private WifiManager.WifiLock lowLatencyWifiLock;
+    private PowerManager.WakeLock cpuWakeLock;
 
     @Override
     public void onCreate() {
@@ -88,6 +90,13 @@ public class CastingService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null) {
+            if (foregroundStarted) {
+                Diag.log("service", "服务被系统重建，保持前台状态");
+                acquireCpuWakeLock();
+                return START_STICKY;
+            }
+            Diag.log("service", "空 intent 且无投送，停止服务");
+            stopSelf();
             return START_NOT_STICKY;
         }
         if (ACTION_VOLUME_UP.equals(intent.getAction())
@@ -154,6 +163,7 @@ public class CastingService extends Service {
             mediaSession.updateTarget(requestedName);
         }
         startForegroundCompat(internal, root, shizuku, requestedName);
+        acquireCpuWakeLock();
 
         if (internal) {
             int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
@@ -196,7 +206,8 @@ public class CastingService extends Service {
                 } catch (Exception e) {
                     continue;
                 }
-                targets.add(new DeviceScanner.Device(f[0], f[1], port, f[3], f[4], f[5], f[6]));
+                targets.add(new DeviceScanner.Device(f[0], f[1], port, f[3], f[4], f[5], f[6],
+                        false, f.length > 7 && "1".equals(f[7])));
             }
         }
         if (targets.isEmpty()) {
@@ -239,7 +250,7 @@ public class CastingService extends Service {
                 HomePodRouteBridge.stop(this);
             }
         }
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     private void startForegroundCompat(boolean internal, boolean root, boolean shizuku,
@@ -395,23 +406,50 @@ public class CastingService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
 
-        if (rootMode || shizukuMode) {
-            Diag.log("service", "任务被移除，停止 shell 投送并恢复本机音频");
-            stopCastAndRestore();
-            stopSelf();
-        }
+
+        Diag.log("service", "任务被移除，保持后台投送");
+        acquireCpuWakeLock();
         super.onTaskRemoved(rootIntent);
     }
 
-    private void acquireLowLatencyWifiLock() {
-        boolean weak = getSharedPreferences("shengqiong", MODE_PRIVATE)
-                .getBoolean(CastCoordinator.PREF_WEAK_NETWORK, false);
-        boolean performance = getSharedPreferences("shengqiong", MODE_PRIVATE)
-                .getBoolean(CastCoordinator.PREF_PERFORMANCE_MODE, false);
-        if (!weak && !performance) {
-            releaseLowLatencyWifiLock();
+    private void acquireCpuWakeLock() {
+        if (cpuWakeLock != null && cpuWakeLock.isHeld()) {
             return;
         }
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm == null) {
+                return;
+            }
+            PowerManager.WakeLock lock = pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK, "XiangTou:casting");
+            lock.setReferenceCounted(false);
+            lock.acquire();
+            cpuWakeLock = lock;
+            Diag.log("service", "投送 CPU 唤醒锁已获取");
+        } catch (Throwable e) {
+            Diag.log("service", "CPU 唤醒锁获取失败: " + e);
+        }
+    }
+
+    private void releaseCpuWakeLock() {
+        PowerManager.WakeLock lock = cpuWakeLock;
+        cpuWakeLock = null;
+        if (lock == null) {
+            return;
+        }
+        try {
+            if (lock.isHeld()) {
+                lock.release();
+            }
+            Diag.log("service", "投送 CPU 唤醒锁已释放");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void acquireLowLatencyWifiLock() {
+
+
         if (lowLatencyWifiLock != null && lowLatencyWifiLock.isHeld()) {
             return;
         }
@@ -422,13 +460,13 @@ public class CastingService extends Service {
                 return;
             }
             WifiManager.WifiLock lock = wifi.createWifiLock(
-                    WifiManager.WIFI_MODE_FULL_HIGH_PERF, "XiangTou:lowlatency");
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF, "XiangTou:casting-wifi");
             lock.setReferenceCounted(false);
             lock.acquire();
             lowLatencyWifiLock = lock;
-            Diag.log("service", "低时延模式: Wi-Fi 高性能锁已获取");
+            Diag.log("service", "投送 Wi-Fi 高性能锁已获取");
         } catch (Exception e) {
-            Diag.log("service", "低时延模式: Wi-Fi 高性能锁获取失败: " + e);
+            Diag.log("service", "投送 Wi-Fi 高性能锁获取失败: " + e);
         }
     }
 
@@ -442,9 +480,9 @@ public class CastingService extends Service {
             if (lock.isHeld()) {
                 lock.release();
             }
-            Diag.log("service", "低时延模式: Wi-Fi 高性能锁已释放");
+            Diag.log("service", "投送 Wi-Fi 高性能锁已释放");
         } catch (Exception e) {
-            Diag.log("service", "低时延模式: Wi-Fi 高性能锁释放失败: " + e);
+            Diag.log("service", "投送 Wi-Fi 高性能锁释放失败: " + e);
         }
     }
 
@@ -454,6 +492,7 @@ public class CastingService extends Service {
         }
         cleanedUp = true;
 
+        releaseCpuWakeLock();
         releaseLowLatencyWifiLock();
         CastCoordinator.get().stopAndWait("服务停止", 2800L);
         AudioRouteRecovery.restore(this);

@@ -37,6 +37,7 @@ public final class LastCastStore {
                     o.put("encryption", d.encryption == null ? "" : d.encryption);
                     o.put("txt", d.txtSummary == null ? "" : d.txtSummary);
                     o.put("group", d.groupMember);
+                    o.put("pw", d.requiresPassword);
                     array.put(o);
                 } catch (Exception ignored) {
                 }
@@ -73,7 +74,8 @@ public final class LastCastStore {
                         o.optString("codecs", ""),
                         o.optString("encryption", ""),
                         o.optString("txt", ""),
-                        o.optBoolean("group", false)));
+                        o.optBoolean("group", false),
+                        o.optBoolean("pw", false)));
             }
         } catch (Exception ignored) {
         }

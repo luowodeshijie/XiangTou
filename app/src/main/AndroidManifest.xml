@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REORDER_TASKS" />
@@ -79,12 +80,6 @@
             android:screenOrientation="portrait"
             android:theme="@style/AppTheme" />
 
-        <activity
-            android:name="com.shengqiong.glow.AudioSettingsActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:theme="@style/AppTheme" />
-
         <service
             android:name="com.shengqiong.glow.AutoCastAccessibilityService"
             android:exported="true"
@@ -116,17 +111,19 @@
         <service
             android:name="com.shengqiong.glow.CastingService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="mediaProjection|microphone|mediaPlayback" />
 
         <service
             android:name="com.shengqiong.glow.KeepAliveService"
             android:exported="false"
-            android:stopWithTask="false" />
+            android:stopWithTask="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <service
             android:name="com.shengqiong.glow.RootTaskGuardService"
             android:exported="false"
-            android:stopWithTask="true" />
+            android:stopWithTask="false" />
 
         <service
             android:name="com.shengqiong.glow.HomePodRouteProviderService"

@@ -57,6 +57,9 @@ private fun testAudioRtp() {
     check(AudioRtp.framesDue(500_000_000) == 22_050L, "half second must be 22050 frames")
     check(AudioRtp.latencyFor(44_100) == 11_025, "legacy latency must be a quarter second")
     check(AudioRtp.nativeLatencyFor(44_100) == 88_200, "native latency must be two seconds")
+    check(AudioRtp.performanceLatencyFor(44_100) == 11_025, "performance must be 250ms")
+    check(AudioRtp.ultraLatencyFor(44_100) == 8_820, "ultra single must be 200ms")
+    check(AudioRtp.ultraLatencyFor(44_100, true) == 9_922, "ultra multi must be 225ms")
 
     val header = AudioRtp.rtpHeader(0x1234, 0x01020304L, 0x0A0B0C0DL, true)
     check(header.size == 12, "RTP header length")

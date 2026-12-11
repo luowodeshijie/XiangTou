@@ -23,15 +23,23 @@ public final class DeviceScanner {
         public final String txtSummary;
 
         public final boolean groupMember;
+        public final boolean requiresPassword;
 
         public Device(String name, String host, int port, String model,
                       String codecs, String encryption, String txtSummary) {
-            this(name, host, port, model, codecs, encryption, txtSummary, false);
+            this(name, host, port, model, codecs, encryption, txtSummary, false, false);
         }
 
         public Device(String name, String host, int port, String model,
                       String codecs, String encryption, String txtSummary,
                       boolean groupMember) {
+            this(name, host, port, model, codecs, encryption, txtSummary,
+                    groupMember, false);
+        }
+
+        public Device(String name, String host, int port, String model,
+                      String codecs, String encryption, String txtSummary,
+                      boolean groupMember, boolean requiresPassword) {
             this.name = name;
             this.host = host;
             this.port = port;
@@ -40,10 +48,16 @@ public final class DeviceScanner {
             this.encryption = encryption;
             this.txtSummary = txtSummary;
             this.groupMember = groupMember;
+            this.requiresPassword = requiresPassword;
         }
 
         public boolean supportsPcm() {
             return codecs == null || codecs.contains("0");
+        }
+
+        public String passwordIdentity() {
+            return (name == null ? "" : name.trim())
+                    + "|" + (model == null ? "" : model.trim());
         }
 
         public boolean supportsAlac() {
@@ -281,7 +295,7 @@ public final class DeviceScanner {
         }
         String host = info.getHost().getHostAddress();
         int port = info.getPort() > 0 ? info.getPort() : 5000;
-        String key = host + ":" + port;
+        String key = host + ":" + port + ":" + info.getServiceType();
         if (delivered.contains(key)) {
             return;
         }
@@ -293,6 +307,14 @@ public final class DeviceScanner {
         String am = attr(attrs, "am", "");
         String vs = attr(attrs, "vs", "");
         String gcgl = attr(attrs, "gcgl", "");
+        byte[] pwRaw = attrs == null ? null : attrs.get("pw");
+        boolean hasPwKey = pwRaw != null;
+        String pw = hasPwKey
+                ? (pwRaw.length == 0 ? "1" : new String(pwRaw))
+                : "false";
+        boolean requiresPassword = hasPwKey
+                && !"0".equals(pw.trim())
+                && !"false".equalsIgnoreCase(pw.trim());
         String pk = attrs != null && attrs.containsKey("pk")
                 ? String.valueOf(attrs.get("pk").length) : "0";
 
@@ -311,9 +333,11 @@ public final class DeviceScanner {
         boolean groupMember = "0".equals(gcgl);
         String summary = "cn=" + cn + " · et=" + et + " · vs=" + vs
                 + " · am=" + (modelRaw.isEmpty() ? "-" : modelRaw)
-                + " · gcgl=" + (gcgl.isEmpty() ? "-" : gcgl) + " · pk=" + pk + "B";
+                + " · gcgl=" + (gcgl.isEmpty() ? "-" : gcgl) + " · pw=" + pw
+                + " · pk=" + pk + "B";
         Diag.log("mdns", "解析完成 " + name + " " + host + ":" + port + " " + summary);
-        callback.onDevice(new Device(name, host, port, model, cn, et, summary, groupMember));
+        callback.onDevice(new Device(name, host, port, model, cn, et, summary,
+                groupMember, requiresPassword));
     }
 
     private static String mapModel(String am) {

@@ -4,7 +4,7 @@
 
 响投（XiangTou）Copyright 2026
 
-应用版本：1.5.0（versionCode 49）
+应用版本：1.6.0（versionCode 115）
 
 # 开源发行说明
 

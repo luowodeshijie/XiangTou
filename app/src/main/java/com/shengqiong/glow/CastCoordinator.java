@@ -25,12 +25,15 @@ public final class CastCoordinator {
     public static final int VOLUME_LINK_RATIO = 2;
     public static final String PREF_VOLUME_LINK_MODE = "volume_link_mode";
     public static final String PREF_AUTO_SYNC_COMPENSATION = "auto_sync_compensation";
+    public static final String PREF_REDUNDANT_PACKETS = "redundant_packets";
     public static final String PREF_WEAK_NETWORK = "weak_network_mode";
     public static final String PREF_PERFORMANCE_MODE = "performance_mode";
+    public static final String PREF_ULTRA_MODE = "ultra_mode";
     public static final String PREF_NATIVE_MODE = "native_mode";
     public static final int CAST_MODE_NATIVE = 0;
     public static final int CAST_MODE_WEAK = 1;
     public static final int CAST_MODE_PERFORMANCE = 2;
+    public static final int CAST_MODE_ULTRA = 3;
 
     public static final int DEFAULT_CAST_MODE = CAST_MODE_NATIVE;
 
@@ -40,6 +43,15 @@ public final class CastCoordinator {
         void onSessionEnded(String reason);
 
         default void onVolumeReported(String device, int percent) {
+        }
+
+        default void onPasswordRequired(List<DeviceScanner.Device> devices,
+                                        String deviceName, String host,
+                                        boolean wrongPassword, boolean pairingRejected) {
+        }
+
+        default void onPairingBackoff(List<DeviceScanner.Device> devices,
+                                      String deviceName, int retryAfterSeconds) {
         }
     }
 
@@ -69,6 +81,7 @@ public final class CastCoordinator {
     private volatile boolean nativeMode = true;
     private volatile boolean weakNetworkMode;
     private volatile boolean performanceMode;
+    private volatile boolean ultraMode;
     private volatile boolean channelDelayActive;
     private volatile Callback callback;
     private volatile String targetName = "";
@@ -142,7 +155,7 @@ public final class CastCoordinator {
         long queuedAudioMs = audioFrames * 1000L / 44100L;
         long manualDelayMs = livePlaybackDelayFrames * 1000L / 44100L;
         long captureMs = captureLatencyMs();
-        int protocolMs = performanceMode ? 250 : (weakNetworkMode ? 800 : 2000);
+        int protocolMs = ultraMode ? 200 : (performanceMode ? 250 : (weakNetworkMode ? 800 : 2000));
         long rttMs = syncCoordinator.currentRttMs();
         long oneWayMs = rttMs > 0L ? rttMs / 2L : 0L;
 
@@ -236,6 +249,11 @@ public final class CastCoordinator {
         Diag.log("audio", "左右声道时延实时调整: " + value + "ms");
     }
 
+    public void setRedundantPacketsEnabled(boolean enabled) {
+        AirPlaySession.setRedundantPacketsEnabled(enabled);
+        Diag.log("audio", "冗余发包" + (enabled ? "已开启" : "已关闭"));
+    }
+
     public void setAlacCompressionEnabled(boolean enabled) {
         alacCompressionEnabled = enabled;
         for (ReceiverSession session : sessions) {
@@ -274,7 +292,9 @@ public final class CastCoordinator {
         nativeMode = mode == CAST_MODE_NATIVE;
         weakNetworkMode = mode == CAST_MODE_WEAK;
         performanceMode = mode == CAST_MODE_PERFORMANCE;
-        String name = nativeMode ? "原生" : (weakNetworkMode ? "弱网" : "性能");
+        ultraMode = mode == CAST_MODE_ULTRA;
+        String name = nativeMode ? "原生"
+                : (weakNetworkMode ? "弱网" : (ultraMode ? "极致" : "性能"));
         Diag.log("audio", name + "模式" + "已选择，下次投送生效");
     }
 
@@ -507,12 +527,14 @@ public final class CastCoordinator {
         }
         final boolean perfAtStart = context.getSharedPreferences("shengqiong",
                 Context.MODE_PRIVATE).getBoolean(PREF_PERFORMANCE_MODE, false);
-        final int delayFrames = perfAtStart
+        final boolean ultraAtStart = context.getSharedPreferences("shengqiong",
+                Context.MODE_PRIVATE).getBoolean(PREF_ULTRA_MODE, false);
+        final int delayFrames = (perfAtStart || ultraAtStart)
                 ? 0
                 : Math.max(0, Math.min(44100 * 10, latencyFrames));
         final int layout = ChannelLayout.supports(channelLayout, devices.size())
                 ? channelLayout : ChannelLayout.MULTI;
-        final int channelDelay = perfAtStart
+        final int channelDelay = (perfAtStart || ultraAtStart)
                 ? 0
                 : Math.max(-1000, Math.min(1000, channelDelayMs));
         if (!starting.compareAndSet(false, true)) {
@@ -530,14 +552,25 @@ public final class CastCoordinator {
         alacCompressionEnabled = appContext.getSharedPreferences("shengqiong",
                 Context.MODE_PRIVATE)
                 .getBoolean(CastingService.PREF_ALAC_COMPRESSION, true);
+        AirPlaySession.setRedundantPacketsEnabled(
+                devices.size() == 1
+                        && appContext.getSharedPreferences("shengqiong", Context.MODE_PRIVATE)
+                        .getBoolean(PREF_REDUNDANT_PACKETS, false));
         boolean perf = perfAtStart;
         boolean weak = appContext.getSharedPreferences("shengqiong",
                 Context.MODE_PRIVATE)
                 .getBoolean(PREF_WEAK_NETWORK, false);
+        boolean ultra = appContext.getSharedPreferences("shengqiong",
+                Context.MODE_PRIVATE)
+                .getBoolean(PREF_ULTRA_MODE, false);
         boolean nativeModeAtStart = appContext.getSharedPreferences("shengqiong",
                 Context.MODE_PRIVATE)
-                .getBoolean(PREF_NATIVE_MODE, !perf && !weak);
-        if (perf) {
+                .getBoolean(PREF_NATIVE_MODE, !perf && !weak && !ultra);
+        if (ultra) {
+            nativeModeAtStart = false;
+            perf = false;
+            weak = false;
+        } else if (perf) {
             nativeModeAtStart = false;
             weak = false;
         } else if (weak) {
@@ -549,6 +582,7 @@ public final class CastCoordinator {
             perf = false;
         }
         performanceMode = perf;
+        ultraMode = ultra;
         weakNetworkMode = weak;
         nativeMode = nativeModeAtStart;
         stopInternal("重新连接");
@@ -622,7 +656,7 @@ public final class CastCoordinator {
 
                 startGlow();
 
-                int capacity = 44100 * 2 * (performanceMode ? 2 : 11);
+                int capacity = 44100 * 2 * (ultraMode ? 2 : (performanceMode ? 2 : 11));
                 List<AudioBuffer> rs = new ArrayList<>();
                 for (int i = 0; i < targets.size(); i++) {
                     int mode = AudioPipeline.MODE_STEREO;
@@ -711,6 +745,33 @@ public final class CastCoordinator {
                                 }
 
                                 @Override
+                                public void onPasswordRequired(ReceiverSession s,
+                                                               boolean wrongPassword,
+                                                               boolean pairingRejected) {
+                                    if (wrongPassword) {
+                                        AirPlayPasswordStore.clear(appContext,
+                                                s.device.host,
+                                                s.device.passwordIdentity());
+                                    }
+                                    Callback cb = callback;
+                                    if (cb != null) {
+                                        cb.onPasswordRequired(targets, s.device.name,
+                                                s.device.host, wrongPassword,
+                                                pairingRejected);
+                                    }
+                                }
+
+                                @Override
+                                public void onPairingBackoff(ReceiverSession s,
+                                                             int retryAfterSeconds) {
+                                    Callback cb = callback;
+                                    if (cb != null) {
+                                        cb.onPairingBackoff(targets, s.device.name,
+                                                retryAfterSeconds);
+                                    }
+                                }
+
+                                @Override
                                 public void onError(ReceiverSession s, String message) {
                                     notifyState(true, "部分设备未连上",
                                             s.device.name + "：" + message);
@@ -732,11 +793,13 @@ public final class CastCoordinator {
                                         endFromSession("AirPlay 会话结束");
                                     }
                                 }
-                            });
+                            }, appContext);
                     session.setAlacCompressionEnabled(alacCompressionEnabled);
+                    session.setPassword(AirPlayPasswordStore.get(appContext, device.host, device.passwordIdentity()));
                     session.setNativeModeEnabled(nativeMode);
                     session.setWeakNetworkEnabled(weakNetworkMode);
                     session.setPerformanceModeEnabled(performanceMode);
+                    session.setUltraModeEnabled(ultraMode, targets.size() > 1);
                     if (metaReady) {
                         session.setMetadata(lastMetaTitle, lastMetaArtist, lastMetaAlbum,
                                 metadataArtwork(lastMetaArtwork),
@@ -787,7 +850,7 @@ public final class CastCoordinator {
                 }
                 for (Thread t : preps) {
                     try {
-                        t.join(15000);
+                        t.join(20000);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
@@ -864,7 +927,11 @@ public final class CastCoordinator {
                 if (gate != null) {
                     boolean allReady = gate.awaitAllReady(8000L);
                     long gateLeadMs;
-                    if (performanceMode) {
+                    if (ultraMode) {
+
+
+                        gateLeadMs = allReady ? 500L : 350L;
+                    } else if (performanceMode) {
 
                         gateLeadMs = allReady ? 2200L : 2000L;
                     } else if (weakNetworkMode) {
@@ -880,6 +947,7 @@ public final class CastCoordinator {
                             + "，原生=" + nativeMode
                             + "，弱网=" + weakNetworkMode
                             + "，性能=" + performanceMode
+                            + "，极致=" + ultraMode
                             + "，起播提前=" + gateLeadMs + "ms");
                 }
                 if (generation.get() != myGeneration) {

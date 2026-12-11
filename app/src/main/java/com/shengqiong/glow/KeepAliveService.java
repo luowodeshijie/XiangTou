@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
+import android.content.pm.ServiceInfo;
 
 public final class KeepAliveService extends Service {
 
@@ -100,8 +101,17 @@ public final class KeepAliveService extends Service {
     private void startForegroundCompat() {
         Notification notification = buildNotification();
         try {
-            startForeground(NOTIFICATION_ID, notification);
-        } catch (Throwable ignored) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+        } catch (Throwable e) {
+            try {
+                startForeground(NOTIFICATION_ID, notification);
+            } catch (Throwable ignored) {
+            }
         }
     }
 

@@ -76,6 +76,7 @@ public final class AudioPage {
     private final GlassSwitch alacCompression;
     private final LiquidSegmentedControl castMode;
     private final GlassSwitch autoSync;
+    private final GlassSwitch redundantPackets;
     private final LiquidGlassSeekBar delaySeek;
     private final TextView delayValue;
     private final TextView latencyStats;
@@ -85,6 +86,7 @@ public final class AudioPage {
     private final LiquidGlassSeekBar channelDelaySeek;
     private final TextView channelDelayValue;
     private final View channelDelayCard;
+    private final View extraBufferGroup;
     private final View experimentalEntry;
     private final LinearLayout deviceVolumeContainer;
     private final List<DeviceVolumeRow> deviceVolumeRows = new ArrayList<>();
@@ -97,6 +99,7 @@ public final class AudioPage {
     private boolean syncingVolumeKeyControl;
     private boolean syncingAlacCompression;
     private boolean syncingAutoSync;
+    private boolean syncingRedundantPackets;
     private int castModeIndex = CastCoordinator.CAST_MODE_NATIVE;
     private boolean stereoPairActive;
 
@@ -123,6 +126,7 @@ public final class AudioPage {
         alacCompression = root.findViewById(R.id.chk_alac_compression);
         castMode = root.findViewById(R.id.audio_cast_mode);
         autoSync = root.findViewById(R.id.chk_auto_sync);
+        redundantPackets = root.findViewById(R.id.chk_redundant_packets);
         delaySeek = root.findViewById(R.id.audio_delay_seek);
         delayValue = root.findViewById(R.id.audio_delay_value);
         latencyStats = root.findViewById(R.id.audio_latency_stats);
@@ -141,6 +145,7 @@ public final class AudioPage {
         channelDelaySeek = root.findViewById(R.id.audio_channel_delay_seek);
         channelDelayValue = root.findViewById(R.id.audio_channel_delay_value);
         channelDelayCard = root.findViewById(R.id.audio_channel_delay_card);
+        extraBufferGroup = root.findViewById(R.id.audio_extra_buffer_group);
         masterVolume.setStepSize(5);
         delaySeek.setStepSize(1);
         channelDelaySeek.setStepSize(50);
@@ -156,6 +161,7 @@ public final class AudioPage {
         wireAlacCompression();
         wireCastModes();
         wireAutoSync();
+        wireRedundantPackets();
         wirePlaybackDelay();
         wireChannelDelay();
         if (latencyStats != null) {
@@ -316,70 +322,104 @@ public final class AudioPage {
         }
         boolean hasAnyModePref = prefs.contains(CastCoordinator.PREF_NATIVE_MODE)
                 || prefs.contains(CastCoordinator.PREF_WEAK_NETWORK)
-                || prefs.contains(CastCoordinator.PREF_PERFORMANCE_MODE);
+                || prefs.contains(CastCoordinator.PREF_PERFORMANCE_MODE)
+                || prefs.contains(CastCoordinator.PREF_ULTRA_MODE);
+        boolean ultra = prefs.getBoolean(
+                CastCoordinator.PREF_ULTRA_MODE, false);
         boolean perf = prefs.getBoolean(
                 CastCoordinator.PREF_PERFORMANCE_MODE, false);
         boolean weak = prefs.getBoolean(CastCoordinator.PREF_WEAK_NETWORK, false);
         boolean natural = prefs.getBoolean(
-                CastCoordinator.PREF_NATIVE_MODE, !perf && !weak);
+                CastCoordinator.PREF_NATIVE_MODE, !perf && !weak && !ultra);
         if (!hasAnyModePref) {
 
             perf = false;
             weak = false;
+            ultra = false;
             natural = true;
+        } else if (ultra) {
+            perf = false;
+            weak = false;
+            natural = false;
         } else if (perf) {
+            ultra = false;
             weak = false;
             natural = false;
         } else if (weak) {
+            ultra = false;
             perf = false;
             natural = false;
         } else {
+            ultra = false;
             natural = true;
             weak = false;
             perf = false;
         }
-        castModeIndex = perf ? CastCoordinator.CAST_MODE_PERFORMANCE
-                : (weak ? CastCoordinator.CAST_MODE_WEAK : CastCoordinator.CAST_MODE_NATIVE);
+        castModeIndex = ultra ? CastCoordinator.CAST_MODE_ULTRA
+                : (perf ? CastCoordinator.CAST_MODE_PERFORMANCE
+                : (weak ? CastCoordinator.CAST_MODE_WEAK : CastCoordinator.CAST_MODE_NATIVE));
         if (!hasAnyModePref) {
             castModeIndex = CastCoordinator.DEFAULT_CAST_MODE;
         }
-        castMode.setItems("原生", "弱网", "性能");
+        castMode.setItems("原生", "弱网", "性能", "极致");
         castMode.setSelected(castModeIndex, false);
         castMode.post(castMode::refreshSelection);
         prefs.edit()
                 .putBoolean(CastCoordinator.PREF_NATIVE_MODE, natural)
                 .putBoolean(CastCoordinator.PREF_WEAK_NETWORK, weak)
                 .putBoolean(CastCoordinator.PREF_PERFORMANCE_MODE, perf)
+                .putBoolean(CastCoordinator.PREF_ULTRA_MODE, ultra)
                 .apply();
         CastCoordinator.get().setCastMode(castModeIndex);
         castMode.setOnSegmentSelectedListener(index -> {
             applyCastMode(index);
             String name = index == CastCoordinator.CAST_MODE_NATIVE ? "原生模式"
-                    : (index == CastCoordinator.CAST_MODE_WEAK ? "弱网模式" : "性能模式");
-            GlassToast.show(activity, "已切换：" + name + "，下次投送生效", false);
+                    : (index == CastCoordinator.CAST_MODE_WEAK ? "弱网模式"
+                    : (index == CastCoordinator.CAST_MODE_ULTRA ? "极致模式" : "性能模式"));
+            GlassToast.show(activity, "已切换到" + name, false);
         });
     }
 
     private void applyCastMode(int index) {
         int mode = Math.max(CastCoordinator.CAST_MODE_NATIVE,
-                Math.min(CastCoordinator.CAST_MODE_PERFORMANCE, index));
+                Math.min(CastCoordinator.CAST_MODE_ULTRA, index));
         castModeIndex = mode;
         boolean natural = mode == CastCoordinator.CAST_MODE_NATIVE;
         boolean weak = mode == CastCoordinator.CAST_MODE_WEAK;
         boolean perf = mode == CastCoordinator.CAST_MODE_PERFORMANCE;
+        boolean ultra = mode == CastCoordinator.CAST_MODE_ULTRA;
         castMode.setSelected(mode, true);
         prefs.edit()
                 .putBoolean(CastCoordinator.PREF_NATIVE_MODE, natural)
                 .putBoolean(CastCoordinator.PREF_WEAK_NETWORK, weak)
                 .putBoolean(CastCoordinator.PREF_PERFORMANCE_MODE, perf)
+                .putBoolean(CastCoordinator.PREF_ULTRA_MODE, ultra)
                 .putInt("playback_delay_ms", 0)
                 .apply();
-        CastCoordinator.get().setCastMode(mode);
+        CastCoordinator coordinator = CastCoordinator.get();
+        coordinator.setCastMode(mode);
         if (delaySeek != null) {
             delaySeek.setProgress(0);
             renderDelay(0);
-            delaySeek.setEnabled(!perf);
-            delaySeek.setAlpha(perf ? 0.4f : 1f);
+        }
+        updateExtraBufferVisibility();
+        boolean live = coordinator.isActive();
+        if (live) {
+            coordinator.setPlaybackDelayMs(0);
+            if (!coordinator.restartNow()) {
+                activity.getWindow().getDecorView().postDelayed(() -> {
+                    if (coordinator.isActive()) {
+                        coordinator.restartNow();
+                    }
+                }, 800L);
+            }
+        }
+    }
+
+    private void updateExtraBufferVisibility() {
+        if (extraBufferGroup != null) {
+            extraBufferGroup.setVisibility(
+                    isLeanCastMode() ? View.GONE : View.VISIBLE);
         }
     }
 
@@ -414,6 +454,67 @@ public final class AudioPage {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    private void wireRedundantPackets() {
+        if (redundantPackets == null) {
+            return;
+        }
+        if (!prefs.getBoolean("redundant_default_off_applied", false)) {
+            prefs.edit()
+                    .putBoolean(CastCoordinator.PREF_REDUNDANT_PACKETS, false)
+                    .putBoolean("redundant_default_off_applied", true)
+                    .apply();
+        }
+        boolean enabled = prefs.getBoolean(
+                CastCoordinator.PREF_REDUNDANT_PACKETS, false);
+        syncingRedundantPackets = true;
+        redundantPackets.setChecked(enabled);
+        syncingRedundantPackets = false;
+        redundantPackets.setOnCheckedChangeListener((button, checked) -> {
+            if (syncingRedundantPackets) {
+                return;
+            }
+            if (!checked) {
+                setRedundantPackets(false);
+                return;
+            }
+            new GlassDialog.Builder(activity,
+                    (ViewGroup) activity.findViewById(R.id.glass_backdrop))
+                    .title("开启自适应冗余？")
+                    .message("自适应冗余仅建议在网络较差时使用。\n\n"
+                            + "开启后会在检测到丢包时补发音频包，用来减少断音；"
+                            + "代价是带宽翻倍。\n\n"
+                            + "网络良好时开启，反而可能造成音频卡顿、杂音或延迟波动。")
+                    .positive("仍然打开", () -> setRedundantPackets(true))
+                    .negative("取消", () -> setRedundantPackets(false))
+                    .show();
+        });
+    }
+
+    private void setRedundantPackets(boolean enabled) {
+        syncingRedundantPackets = true;
+        redundantPackets.setChecked(enabled);
+        syncingRedundantPackets = false;
+        prefs.edit().putBoolean(
+                CastCoordinator.PREF_REDUNDANT_PACKETS, enabled).apply();
+        CastCoordinator.get().setRedundantPacketsEnabled(enabled);
+    }
+
+    private void applyRedundantVisibility(int selectedCount) {
+        if (redundantPackets == null) {
+            return;
+        }
+        boolean single = selectedCount == 1;
+        redundantPackets.setVisibility(single ? View.VISIBLE : View.GONE);
+        if (single) {
+            boolean enabled = prefs.getBoolean(
+                    CastCoordinator.PREF_REDUNDANT_PACKETS, false);
+            redundantPackets.setChecked(enabled);
+            CastCoordinator.get().setRedundantPacketsEnabled(enabled);
+        } else {
+            CastCoordinator.get().setRedundantPacketsEnabled(false);
+        }
+    }
+
     private void wirePlaybackDelay() {
 
         if (!prefs.getBoolean("playback_extra_delay_migrated", false)) {
@@ -427,13 +528,12 @@ public final class AudioPage {
                 prefs.getInt("playback_delay_ms", 0)));
         int step = Math.max(0, Math.min(20, Math.round(extra / 500f)));
         delaySeek.setProgress(step);
-        delaySeek.setEnabled(castModeIndex != CastCoordinator.CAST_MODE_PERFORMANCE);
-        delaySeek.setAlpha(castModeIndex == CastCoordinator.CAST_MODE_PERFORMANCE ? 0.4f : 1f);
         renderDelay(step * 500);
+        updateExtraBufferVisibility();
         delaySeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (!fromUser || castModeIndex == CastCoordinator.CAST_MODE_PERFORMANCE) {
+                if (!fromUser || isLeanCastMode()) {
                     return;
                 }
                 renderDelay(progress * 500);
@@ -441,14 +541,14 @@ public final class AudioPage {
 
             @Override
             public void onStartTrackingTouch(SeekBar seekBar) {
-                if (castModeIndex != CastCoordinator.CAST_MODE_PERFORMANCE) {
+                if (!isLeanCastMode()) {
                     Haptics.press(seekBar);
                 }
             }
 
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
-                if (castModeIndex == CastCoordinator.CAST_MODE_PERFORMANCE) {
+                if (isLeanCastMode()) {
                     return;
                 }
                 int value = seekBar.getProgress() * 500;
@@ -467,12 +567,19 @@ public final class AudioPage {
         });
     }
 
+    private boolean isLeanCastMode() {
+        return castModeIndex == CastCoordinator.CAST_MODE_PERFORMANCE
+                || castModeIndex == CastCoordinator.CAST_MODE_ULTRA;
+    }
+
     private int modeProtocolLatencyMs() {
         switch (castModeIndex) {
             case CastCoordinator.CAST_MODE_WEAK:
                 return 800;
             case CastCoordinator.CAST_MODE_PERFORMANCE:
                 return 250;
+            case CastCoordinator.CAST_MODE_ULTRA:
+                return 200;
             case CastCoordinator.CAST_MODE_NATIVE:
             default:
                 return 2000;
@@ -480,8 +587,14 @@ public final class AudioPage {
     }
 
     private void renderDelay(int extraMs) {
-        int total = modeProtocolLatencyMs() + Math.max(0, extraMs);
-        delayValue.setText(total <= 0 ? "0 秒" : formatDelay(total));
+        if (castModeIndex == CastCoordinator.CAST_MODE_ULTRA) {
+            delayValue.setText("极致 · 基于当前网络");
+        } else if (castModeIndex == CastCoordinator.CAST_MODE_PERFORMANCE) {
+            delayValue.setText("基于当前网络性能");
+        } else {
+            int total = modeProtocolLatencyMs() + Math.max(0, extraMs);
+            delayValue.setText(total <= 0 ? "0 秒" : formatDelay(total));
+        }
         updateCurrentLatency();
     }
 
@@ -495,6 +608,7 @@ public final class AudioPage {
                     ? "连接中" : "未投送");
             return;
         }
+        ms = Math.max(0, ms / 2);
         currentLatency.setText("约 " + formatDelay(ms));
     }
 
@@ -766,6 +880,7 @@ public final class AudioPage {
         updateCurrentLatency();
         List<DeviceScanner.Device> selected = host.selectedDevices();
         int selectedCount = selected == null ? 0 : selected.size();
+        applyRedundantVisibility(selectedCount);
         stereoPairActive = pair != null && pair.length >= 2
                 && selectedCount == 2 && host.isStereoPairActive();
         if (stereoPairActive) {

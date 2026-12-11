@@ -454,58 +454,65 @@
                         android:layout_width="match_parent"
                         android:layout_height="44dp"
                         android:layout_marginTop="8dp"
-                        android:contentDescription="投送模式：原生、弱网、性能，三选一" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:text="额外缓冲"
-                        android:textColor="@color/muted_strong"
-                        android:textSize="10sp" />
-
-                    <com.shengqiong.glow.glass.LiquidGlassSeekBar
-                        android:id="@+id/audio_delay_seek"
-                        android:layout_width="match_parent"
-                        android:layout_height="32dp"
-                        android:layout_marginTop="4dp"
-                        android:contentDescription="额外播放延迟，每档 0.5 秒"
-                        android:max="20"
-                        android:progress="5"
-                        android:progressBackgroundTint="@color/seekbar_track"
-                        android:progressTint="#FF0A84FF"
-                        android:splitTrack="false"
-                        android:thumbTint="#FF0A84FF" />
+                        android:contentDescription="投送模式：原生、弱网、性能、极致，四选一" />
 
                     <LinearLayout
+                        android:id="@+id/audio_extra_buffer_group"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="vertical">
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0 秒"
+                            android:layout_marginTop="6dp"
+                            android:text="额外缓冲"
                             android:textColor="@color/muted_strong"
                             android:textSize="10sp" />
 
-                        <Space
-                            android:layout_width="0dp"
-                            android:layout_height="1dp"
-                            android:layout_weight="1" />
+                        <com.shengqiong.glow.glass.LiquidGlassSeekBar
+                            android:id="@+id/audio_delay_seek"
+                            android:layout_width="match_parent"
+                            android:layout_height="32dp"
+                            android:layout_marginTop="4dp"
+                            android:contentDescription="额外播放延迟，每档 0.5 秒"
+                            android:max="20"
+                            android:progress="5"
+                            android:progressBackgroundTint="@color/seekbar_track"
+                            android:progressTint="#FF0A84FF"
+                            android:splitTrack="false"
+                            android:thumbTint="#FF0A84FF" />
 
-                        <Space
-                            android:layout_width="0dp"
-                            android:layout_height="1dp"
-                            android:layout_weight="1" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="10 秒"
-                            android:textColor="@color/muted_strong"
-                            android:textSize="10sp" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="0 秒"
+                                android:textColor="@color/muted_strong"
+                                android:textSize="10sp" />
+
+                            <Space
+                                android:layout_width="0dp"
+                                android:layout_height="1dp"
+                                android:layout_weight="1" />
+
+                            <Space
+                                android:layout_width="0dp"
+                                android:layout_height="1dp"
+                                android:layout_weight="1" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="10 秒"
+                                android:textColor="@color/muted_strong"
+                                android:textSize="10sp" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <com.shengqiong.glow.glass.GlassSwitch
@@ -522,6 +529,23 @@
                         android:paddingEnd="64dp"
                         android:paddingBottom="8dp"
                         android:text="自动同步补偿（多设备）"
+                        android:textColor="@color/text"
+                        android:textSize="14sp" />
+
+                    <com.shengqiong.glow.glass.GlassSwitch
+                        android:id="@+id/chk_redundant_packets"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:background="@drawable/bg_liquid_tile"
+                        android:fontFamily="@font/noto_sans_sc_bold"
+                        android:gravity="start|center_vertical"
+                        android:minHeight="48dp"
+                        android:paddingStart="16dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="64dp"
+                        android:paddingBottom="8dp"
+                        android:text="自适应冗余（抗丢包）"
                         android:textColor="@color/text"
                         android:textSize="14sp" />
 

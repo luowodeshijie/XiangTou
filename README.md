@@ -12,9 +12,9 @@
 **免费 · 无广告 · 无账号 · 局域网音频传输。**  
 **声音光晕 · 完整的 Siri 控制 · 专辑、歌曲与封面同 Apple 同步。**
 
-[下载 1.5.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.5.0) · [功能](#功能) · [从源码构建](#构建)
+[项目主页](https://github.com/luowodeshijie/XiangTou) · [下载 1.6.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.6.0) · [功能](#功能) · [从源码构建](#构建)
 
-> 本仓库是响投 1.5.0 的 Apache-2.0 源码发行，包含完整业务代码、AirPlay 2 协议实现、资源与本地构建脚本。开源构建使用包名 `com.shengqiong.glow.oss`，应用显示名称为「响投」；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。
+> 本仓库是响投 1.6.0 的 Apache-2.0 源码发行，包含完整业务代码、AirPlay 2 协议实现、资源与本地构建脚本。开源构建使用包名 `com.shengqiong.glow.oss`，应用显示名称为「响投」；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。
 
 ## 核心体验
 
@@ -38,13 +38,14 @@
 
 ## 投送模式
 
-在「音频」页的「播放延迟」卡片中，可按网络环境切换三种互斥模式：
+在「音频」页的「播放延迟」卡片中，可按网络环境切换四种互斥模式：
 
 - **原生（默认）**：2.0 秒协议缓冲，标准 NTP/RAOP 时间轴，优先兼容性与长时间稳定；首次安装默认选中。
-- **性能**：0.25 秒缓冲，低队列并在起播时丢弃旧 PCM，追求最低延迟，适合强网络和近距离场景。
+- **性能**：0.25 秒固定协议缓冲，低队列并在起播时丢弃旧 PCM，适合强网络和近距离场景。
 - **弱网**：0.8 秒缓冲，sync0 连发并加强重传缓存，适合 Wi-Fi 抖动、路由器排队或隔墙环境，代价是延迟更高。
+- **极致**：单设备请求 0.2 秒、双设备请求 0.225 秒，并按 HomePod 在 SETUP 中返回的实际延迟执行；起播提前量最小，抖动余量也最小，只建议在强网络下使用。
 
-「额外缓冲」是在模式基准之外叠加的延迟，默认 0；性能模式下滑杆禁用。
+「额外缓冲」是在模式基准之外叠加的延迟，默认 0；性能和极致模式下滑杆隐藏。
 
 ## 功能
 
@@ -81,7 +82,7 @@
 
 ## 安装
 
-Git 仓库本身不存放已签名 APK；1.5.0 的安装包作为 [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.5.0) 附件发布。从源码构建见下一节。
+Git 仓库本身不存放已签名 APK；1.6.0 的安装包作为 [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.6.0) 附件发布。从源码构建见下一节。
 
 开源版使用包名 `com.shengqiong.glow.oss`，签名沿用项目发布 JKS；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。同包名但不同签名的 APK 不能互相覆盖安装。
 
@@ -168,7 +169,7 @@ tools/test/                                     协议与音频的本地测试�
 
 ## 当前版本
 
-当前源码版本：`1.5.0`（`versionCode 49`）。
+当前源码版本：`1.6.0`（`versionCode 115`）。
 
 ## 许可证
 

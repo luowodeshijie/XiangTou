@@ -48,6 +48,10 @@ class AirPlaySession(
     }
 
     companion object {
+        @JvmStatic
+        @Volatile
+        var redundantPacketsEnabled: Boolean = false
+
         const val REMOTE_CMD_PLAY = 0
         const val REMOTE_CMD_PAUSE = 1
         const val REMOTE_CMD_TOGGLE_PLAY_PAUSE = 2
@@ -100,8 +104,22 @@ class AirPlaySession(
     @Volatile
     private var performanceMode: Boolean = false
 
+    @Volatile
+    private var ultraMode: Boolean = false
+
+    @Volatile
+    private var ultraMultiDevice: Boolean = false
+
+    @Volatile
+    private var password: String = ""
+
+    fun setPassword(value: String?) {
+        password = value.orEmpty()
+    }
+
     private val protocolLatencyFrames: Int
         get() = when {
+            ultraMode -> AudioRtp.ultraLatencyFor(sampleRate, ultraMultiDevice)
             performanceMode -> AudioRtp.performanceLatencyFor(sampleRate)
             weakNetworkMode -> AudioRtp.weakNetworkLatencyFor(sampleRate)
             nativeMode -> AudioRtp.nativeLatencyFor(sampleRate)
@@ -113,6 +131,7 @@ class AirPlaySession(
         if (enabled) {
             weakNetworkMode = false
             performanceMode = false
+            ultraMode = false
         }
         ProtocolLog.log("[$TAG] native mode ${if (enabled) "on" else "off"}")
     }
@@ -122,6 +141,7 @@ class AirPlaySession(
         if (enabled) {
             nativeMode = false
             performanceMode = false
+            ultraMode = false
         }
         ProtocolLog.log("[$TAG] weak network mode ${if (enabled) "on" else "off"}")
     }
@@ -131,9 +151,24 @@ class AirPlaySession(
         if (enabled) {
             nativeMode = false
             weakNetworkMode = false
+            ultraMode = false
             targetSyncOffsetMs = targetSyncOffsetMs.coerceIn(-20L, 20L)
         }
         ProtocolLog.log("[$TAG] performance mode ${if (enabled) "on" else "off"}")
+    }
+
+    fun setUltraModeEnabled(enabled: Boolean, multiDevice: Boolean = false) {
+        ultraMode = enabled
+        ultraMultiDevice = multiDevice
+        if (enabled) {
+            nativeMode = false
+            weakNetworkMode = false
+            performanceMode = false
+            targetSyncOffsetMs = targetSyncOffsetMs.coerceIn(-10L, 10L)
+        }
+        ProtocolLog.log(
+            "[$TAG] ultra mode ${if (enabled) "on" else "off"} " +
+                "multi=$multiDevice target=${AudioRtp.ultraLatencyFor(sampleRate, multiDevice) * 1000L / sampleRate}ms")
     }
 
     fun setSenderSupportsRelay(enabled: Boolean) {
@@ -164,7 +199,11 @@ class AirPlaySession(
     }
 
     fun setSyncOffsetMs(offsetMs: Long) {
-        val limit = if (performanceMode) 20L else 150L
+        val limit = when {
+            ultraMode -> 10L
+            performanceMode -> 20L
+            else -> 150L
+        }
         targetSyncOffsetMs = offsetMs.coerceIn(-limit, limit)
     }
 
@@ -616,6 +655,34 @@ class AirPlaySession(
         extra: Map<String, String> = emptyMap(),
         logRaw: Boolean = false,
     ): RtspResp {
+        var resp = sendRtsp(method, uri, body, contentType, extra, logRaw)
+        if (resp.status == 401 && password.isNotEmpty()) {
+            val challenge = resp.headers["www-authenticate"]
+            val auth = challenge?.let { buildAuthorization(method, uri, it, password) }
+            if (auth != null) {
+                ProtocolLog.log("[$TAG] $method $uri -> 401, retry with digest auth")
+                val retry = LinkedHashMap(extra)
+                retry["Authorization"] = auth
+                resp = sendRtsp(method, uri, body, contentType, retry, logRaw)
+                ProtocolLog.log("[$TAG] $method $uri auth retry -> ${resp.status}")
+            }
+        }
+        if (resp.status == 401) {
+            throw java.io.IOException(
+                if (password.isEmpty()) "AirPlay 需要密码（401）"
+                else "AirPlay 密码错误（401）")
+        }
+        return resp
+    }
+
+    private fun sendRtsp(
+        method: String,
+        uri: String,
+        body: ByteArray,
+        contentType: String?,
+        extra: Map<String, String>,
+        logRaw: Boolean,
+    ): RtspResp {
         val sb = StringBuilder()
         sb.append("$method $uri RTSP/1.0\r\n")
         sb.append("CSeq: ${cseq++}\r\n")
@@ -642,6 +709,13 @@ class AirPlaySession(
         }
         return RtspResp(parsed.status, parsed.headers, parsed.body)
     }
+
+    private fun buildAuthorization(
+        method: String,
+        uri: String,
+        challenge: String,
+        password: String,
+    ): String? = HttpAuth.build("$method $uri RTSP/1.0", challenge, password)
 
     private fun readRtspResponse(): ByteArray {
         return RtspFrameAssembler(
@@ -690,7 +764,15 @@ class AirPlaySession(
             audioSock = DatagramSocket()
             controlSock = DatagramSocket()
             timingSock = DatagramSocket()
-            if (performanceMode) {
+            if (ultraMode) {
+
+                runCatching { audioSock.sendBufferSize = 32 * 1024 }
+                runCatching { controlSock.receiveBufferSize = 32 * 1024 }
+                runCatching { audioSock.trafficClass = 0x10 }
+                runCatching { controlSock.trafficClass = 0x10 }
+                ProtocolLog.log(
+                    "[$TAG] ultra: 32KB queues, dscp=0x10, direct-through")
+            } else if (performanceMode) {
 
                 runCatching { audioSock.sendBufferSize = 64 * 1024 }
                 runCatching { controlSock.receiveBufferSize = 64 * 1024 }
@@ -821,11 +903,18 @@ class AirPlaySession(
 
             ProtocolLog.log("[$TAG] audio step 5: stream SETUP (bplist)")
             val latencyMaxFrames = when {
+                ultraMode -> sampleRate * 800 / 1000
                 weakNetworkMode -> sampleRate * 3
                 else -> sampleRate * 2
             }
 
-            val latencyMinFrames = sampleRate / 4
+            val latencyMinFrames = when {
+
+
+                ultraMode -> (AudioRtp.ultraLatencyFor(sampleRate, ultraMultiDevice)
+                        - sampleRate * 20 / 1000).coerceAtLeast(sampleRate / 20)
+                else -> sampleRate / 4
+            }
             val streamPlist = BplistWriter.write(mapOf(
                 "streams" to listOf(mapOf(
                     "audioFormat" to 0x40000,
@@ -860,6 +949,14 @@ class AirPlaySession(
             val s0 = (streamRoot.arr("streams")?.list?.firstOrNull()
                 as? BplistReader.Val.Dict)
                 ?: throw AudioProbeFailed("audio stream SETUP", "no streams array")
+            ProtocolLog.log("[$TAG] SETUP stream keys=${s0.map.keys.joinToString(",")}")
+            val negotiatedLatencyFrames = s0.int("latency")?.toInt()
+                ?.takeIf { it > 0 && it < sampleRate * 5 }
+                ?: protocolLatencyFrames
+            ProtocolLog.log(
+                "[$TAG] SETUP latency: requested=${protocolLatencyFrames} " +
+                    "negotiated=$negotiatedLatencyFrames frames " +
+                    "(${negotiatedLatencyFrames * 1000L / sampleRate}ms)")
             val dataPort = ((s0.int("dataPort")?.toInt() ?: 0) and 0xFFFF)
             var serverControlPort = ((s0.int("controlPort")?.toInt() ?: 0) and 0xFFFF)
             if (dataPort == 0) throw AudioProbeFailed("audio stream SETUP", "no dataPort")
@@ -870,15 +967,17 @@ class AirPlaySession(
             val ssrc = if (ssrcOverride >= 0L) ssrcOverride and 0xFFFFFFFFL
             else Random.nextInt().toLong() and 0xFFFFFFFFL
 
-            val startTs = protocolLatencyFrames.toULong()
+            val startTs = negotiatedLatencyFrames.toULong()
             currentRtpTime = startTs.toLong()
             ProtocolLog.log(
-                "[$TAG] protocol latency=${protocolLatencyFrames * 1000L / sampleRate}ms " +
-                    "native=$nativeMode weakNetwork=$weakNetworkMode performance=$performanceMode")
+                "[$TAG] protocol latency=${negotiatedLatencyFrames * 1000L / sampleRate}ms " +
+                    "native=$nativeMode weakNetwork=$weakNetworkMode " +
+                    "performance=$performanceMode ultra=$ultraMode " +
+                    "multi=$ultraMultiDevice")
             ProtocolLog.log("[$TAG] audio step 6: streaming live PCM (ssrc=$ssrc ts0=$startTs)")
             streamAudio(
                 audioSock, controlSock, timingSock,
-                dataPort, serverControlPort, ssrc, startTs,
+                dataPort, serverControlPort, ssrc, startTs, negotiatedLatencyFrames,
             )
 
             ProtocolLog.log("[$TAG] audio step 7: TEARDOWN")
@@ -1122,6 +1221,7 @@ class AirPlaySession(
         serverControlPort: Int,
         ssrc: Long,
         startTs: ULong,
+        latencyFrames: Int,
     ) {
         val serverAddr = InetSocketAddress(host, dataPort)
         val serverControlAddr = InetSocketAddress(host, serverControlPort)
@@ -1175,6 +1275,10 @@ class AirPlaySession(
                     if (it != 0L) it.toULong() else AudioRtp.ntpNow()
                 }
                 epochNtpOverride != 0L -> epochNtpOverride.toULong()
+                ultraMode -> {
+
+                    AudioRtp.addMillis(AudioRtp.ntpNow(), 320L)
+                }
                 performanceMode -> {
 
                     AudioRtp.addMillis(AudioRtp.ntpNow(), 2200L)
@@ -1189,20 +1293,22 @@ class AirPlaySession(
                     sampleRate,
                 )
 
-            val hasSharedEpoch = startGate != null || epochNtpOverride != 0L || performanceMode
+            val hasSharedEpoch = startGate != null || epochNtpOverride != 0L ||
+                performanceMode || ultraMode
             fun makeSync0(): ByteArray =
                 AudioRtp.syncPacket(
-                    true, startTs.toLong(), protocolLatencyFrames.toLong(), syncNtpFor(startTs))
+                    true, startTs.toLong(), latencyFrames.toLong(), syncNtpFor(startTs))
             fun logSync0(packet: ByteArray) {
                 val hex = packet.joinToString("") { "%02x".format(it) }
                 ProtocolLog.log("[$TAG] DIAG sync0 hex20=$hex")
             }
             val sync0Repeats = when {
+                ultraMode -> 3
                 weakNetworkMode -> 3
                 performanceMode -> 2
                 else -> 1
             }
-            val sync0GapMs = if (performanceMode) 5L else 15L
+            val sync0GapMs = if (performanceMode || ultraMode) 5L else 15L
             fun sendSync(packet: ByteArray, repeats: Int) {
                 repeat(repeats) { index ->
                     controlSock.send(DatagramPacket(packet, packet.size, serverControlAddr))
@@ -1221,10 +1327,11 @@ class AirPlaySession(
                 }
             }
 
-            if (performanceMode) {
+            if (performanceMode || ultraMode) {
 
                 pcm.discardBuffered()
-                ProtocolLog.log("[$TAG] performance: buffered PCM discarded")
+                ProtocolLog.log(
+                    "[$TAG] ${if (ultraMode) "ultra" else "performance"}: buffered PCM discarded")
             }
             val sync0 = makeSync0()
             logSync0(sync0)
@@ -1245,12 +1352,15 @@ class AirPlaySession(
             if (pendingMetadata != null) flushMetadataNow()
 
             var lastSyncMs = System.currentTimeMillis()
-            val syncIntervalMs = if (performanceMode) 500L else 1000L
+            val syncIntervalMs = if (performanceMode || ultraMode) 500L else 1000L
             var lastSyncAdjustMs = System.currentTimeMillis()
             var lastSyncAdjustLogMs = 0L
             var lastFeedbackMs = 0L
             var lastOptionsMs = 0L
             var lastControlFlushMs = 0L
+            var lastUltraRadarMs = System.currentTimeMillis()
+            var lastUltraRetransmits = retransmitsServed.get()
+            var ultraRttMs = 0L
             var lastVolumeSyncMs = System.currentTimeMillis()
             var lastVolumeProbeLogMs = 0L
             var controlFailures = 0
@@ -1258,10 +1368,19 @@ class AirPlaySession(
 
             var framesSent = 0L
             var silenceSent = 0L
+            var lastSentPacket: ByteArray? = null
+
+
+            var redundancyActive = false
+            var redundancyUntilMs = 0L
+            var lastRedundancyCheckMs = System.currentTimeMillis()
+            var lastRetransmitCount = retransmitsServed.get()
+            var redundantPacketsSent = 0L
             val t0 = System.nanoTime()
             var pending: ShortArray? = null
             val silenceChunk = ShortArray(352 * 2)
-            val maxBurstPerTick = when {
+            var maxBurstPerTick = when {
+                ultraMode -> 8
                 performanceMode -> 8
                 weakNetworkMode -> 4
                 else -> 16
@@ -1308,12 +1427,22 @@ class AirPlaySession(
                     }
                     backlog[seq] = pkt
                     val backlogLimit = when {
-                        performanceMode -> 1024
+                        performanceMode || ultraMode -> 1024
                         weakNetworkMode -> 2048
                         else -> 1024
                     }
                     if (backlog.size > backlogLimit) backlog.remove(backlog.keys.first())
+                    if (redundancyActive) {
+
+
+                        val prev = lastSentPacket
+                        if (prev != null) {
+                            audioSock.send(DatagramPacket(prev, prev.size, serverAddr))
+                            redundantPacketsSent++
+                        }
+                    }
                     audioSock.send(DatagramPacket(pkt, pkt.size, serverAddr))
+                    lastSentPacket = pkt
                     framesSent += 352
                     seq = (seq + 1) and 0xFFFF
                     sentThisTick++
@@ -1323,6 +1452,43 @@ class AirPlaySession(
                 }
                 val nowMs = System.currentTimeMillis()
 
+                if (redundantPacketsEnabled) {
+                    if (nowMs - lastRedundancyCheckMs >= 500L) {
+                        lastRedundancyCheckMs = nowMs
+                        val total = retransmitsServed.get()
+                        val delta = total - lastRetransmitCount
+                        lastRetransmitCount = total
+                        if (delta >= 2) {
+                            redundancyUntilMs = nowMs + 10_000L
+                            if (!redundancyActive) {
+                                ProtocolLog.log(
+                                    "[$TAG] adaptive redundancy ON: retransmits+$delta/500ms")
+                            }
+                            redundancyActive = true
+                        } else if (redundancyActive && nowMs >= redundancyUntilMs) {
+                            redundancyActive = false
+                            ProtocolLog.log(
+                                "[$TAG] adaptive redundancy OFF: retransmits+$delta/500ms")
+                        }
+                    }
+                } else if (redundancyActive) {
+                    redundancyActive = false
+                    lastRetransmitCount = retransmitsServed.get()
+                    lastRedundancyCheckMs = nowMs
+                }
+
+                if (ultraMode && nowMs - lastUltraRadarMs >= 2000L) {
+                    lastUltraRadarMs = nowMs
+                    val retransTotal = retransmitsServed.get()
+                    val retransDelta = retransTotal - lastUltraRetransmits
+                    lastUltraRetransmits = retransTotal
+                    val congested = ultraRttMs >= 40L || retransDelta >= 4
+                    maxBurstPerTick = if (congested) 6 else 8
+                    ProtocolLog.log(
+                        "[$TAG] ultra radar: rtt=${ultraRttMs}ms " +
+                            "retrans=+$retransDelta burst=$maxBurstPerTick " +
+                            "latency=${latencyFrames * 1000L / sampleRate}ms")
+                }
                 if (nowMs - lastSyncAdjustMs >= 200L) {
                     lastSyncAdjustMs = nowMs
                     val target = targetSyncOffsetMs
@@ -1349,7 +1515,7 @@ class AirPlaySession(
                     lastSyncMs = nowMs
                     val rtpTs = startTs + framesSent.toULong()
                     val sp = AudioRtp.syncPacket(
-                        false, rtpTs.toLong(), protocolLatencyFrames.toLong(), syncNtpFor(rtpTs))
+                        false, rtpTs.toLong(), latencyFrames.toLong(), syncNtpFor(rtpTs))
                     controlSock.send(DatagramPacket(sp, sp.size, serverControlAddr))
                     if (weakNetworkMode) {
                         controlSock.send(DatagramPacket(sp, sp.size, serverControlAddr))
@@ -1373,6 +1539,7 @@ class AirPlaySession(
                         val rttStart = System.nanoTime()
                         val opt = rtsp("OPTIONS", "*", ByteArray(0), null)
                         val rttMs = (System.nanoTime() - rttStart) / 1_000_000L
+                        ultraRttMs = rttMs
                         LatencyStats.record(rttMs)
                         runCatching { onLinkRtt?.invoke(rttMs) }
                         ProtocolLog.log(
@@ -1402,15 +1569,18 @@ class AirPlaySession(
                         if (ok) controlFailures = 0 else controlFailures++
                     }
                 }
-                if (controlFailures >= 3) {
+                if (!ultraMode && controlFailures >= 3) {
 
                     ProtocolLog.log(
                         "[$TAG] control channel failed $controlFailures times " +
                             "in a row — ending session")
                     break
+                } else if (ultraMode && controlFailures >= 3 && controlFailures % 10 == 0) {
+                    ProtocolLog.log(
+                        "[$TAG] ultra: control failures $controlFailures, keep audio direct")
                 }
                 drainRetransmits()
-                Thread.sleep(if (performanceMode) 1L else 2L)
+                Thread.sleep(if (performanceMode || ultraMode) 1L else 2L)
             }
 
             Thread.sleep(1500)
@@ -1420,7 +1590,7 @@ class AirPlaySession(
                     "controlPackets=${controlPacketsSeen.get()} " +
                     "retransmits=${retransmitsServed.get()} " +
                     "eventsAnswered=${eventsAnswered.get()} " +
-                    "silencePackets=$silenceSent")
+                    "silencePackets=$silenceSent redundantPackets=$redundantPacketsSent")
         }
     }
 }

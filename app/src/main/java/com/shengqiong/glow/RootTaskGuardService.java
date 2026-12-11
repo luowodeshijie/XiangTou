@@ -31,22 +31,14 @@ public final class RootTaskGuardService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         Diag.log("root-guard", "Root 任务守卫已启动");
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
-        Diag.log("root-guard", "任务守卫销毁，停止 Root 采集并恢复本机音频");
-        try {
-            CastCoordinator.get().stopAndWait("Root 任务被划掉", 2800L);
-        } catch (Throwable e) {
-            Diag.log("root-guard", "停止投送失败: " + e.getMessage());
-        }
-        AudioRouteRecovery.restore(this);
-        try {
-            stopService(new Intent(this, CastingService.class));
-        } catch (Throwable ignored) {
-        }
+
+
+        Diag.log("root-guard", "任务守卫销毁，保留投送");
         super.onDestroy();
     }
 

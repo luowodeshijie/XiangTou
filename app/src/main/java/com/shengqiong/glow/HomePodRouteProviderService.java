@@ -25,7 +25,6 @@ public final class HomePodRouteProviderService extends MediaRoute2ProviderServic
     private static final String TAG = "route";
     private static final String ROUTE_PREFIX = "shengqiong.glow.oss.route.";
     private static final String LOCAL_ROUTE_ID = ROUTE_PREFIX + "local.speaker";
-    private static final String DEFAULT_SESSION_ID = "shengqiong-session-main";
 
     private static volatile boolean enabled;
     private static volatile HomePodRouteProviderService instance;

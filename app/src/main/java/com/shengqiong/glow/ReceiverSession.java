@@ -1,5 +1,7 @@
 package com.shengqiong.glow;
 
+import android.content.Context;
+
 import com.shengqiong.glow.airplay.AirPlaySession;
 import com.shengqiong.glow.airplay.AirPlayPairing;
 
@@ -26,6 +28,13 @@ final class ReceiverSession {
 
         default void onLinkRtt(ReceiverSession session, long rttMs) {
         }
+
+        default void onPasswordRequired(ReceiverSession session, boolean wrongPassword,
+                                        boolean pairingRejected) {
+        }
+
+        default void onPairingBackoff(ReceiverSession session, int retryAfterSeconds) {
+        }
     }
 
     private static final int SAMPLE_RATE = 44100;
@@ -33,6 +42,7 @@ final class ReceiverSession {
     final DeviceScanner.Device device;
     private final AudioBuffer ring;
     private final Listener listener;
+    private final Context appContext;
 
     private volatile AirPlaySession audio;
     private volatile AirPlayPairing.Established established;
@@ -61,13 +71,20 @@ final class ReceiverSession {
     private volatile boolean nativeMode = true;
     private volatile boolean weakNetworkMode;
     private volatile boolean performanceMode;
+    private volatile boolean ultraMode;
+    private volatile boolean ultraMultiDevice;
+    private volatile String password = "";
+    private volatile boolean effectiveRequiresPassword;
     private volatile long syncOffsetMs;
     private Thread thread;
 
-    ReceiverSession(DeviceScanner.Device device, AudioBuffer ring, Listener listener) {
+    ReceiverSession(DeviceScanner.Device device, AudioBuffer ring, Listener listener,
+                    Context appContext) {
         this.device = device;
         this.ring = ring;
         this.listener = listener;
+        this.appContext = appContext;
+        this.effectiveRequiresPassword = device.requiresPassword;
     }
 
     boolean isStreaming() {
@@ -82,12 +99,99 @@ final class ReceiverSession {
         return ended;
     }
 
+    private AirPlayPairing.Established connectEstablished() throws Exception {
+        String identity = device.passwordIdentity();
+        String stored = AirPlayPairingStore.getCredentials(
+                appContext, device.host, identity);
+
+
+        if (!stored.isEmpty()) {
+            try {
+                Diag.log("ap2", device.name + " 复用已保存的 HAP 配对凭据");
+                AirPlayPairing.Established verified =
+                        AirPlayPairing.INSTANCE.connectWithStoredCredentials(
+                                device.host, device.port, 12000, stored);
+                AirPlayPairingStore.clearBlocked(appContext, device.host, identity);
+                return verified;
+            } catch (Throwable e) {
+                Diag.log("ap2", device.name + " 配对凭据失效，清除后重新配对: "
+                        + e.getMessage());
+                AirPlayPairingStore.clearCredentials(appContext, device.host, identity);
+            }
+        }
+
+        if (effectiveRequiresPassword && password.isEmpty()) {
+            throw new AirPlayPairing.PasswordRequired("connect",
+                    "receiver requires a password but none is saved");
+        }
+
+        if (effectiveRequiresPassword) {
+
+
+            Diag.log("ap2", device.name
+                    + " 正常配对，AirPlay 密码作为 HAP PIN");
+            AirPlayPairing.Established est = AirPlayPairing.INSTANCE.connectWithPassword(
+                    device.host, device.port, 12000, password, true);
+            String creds = AirPlayPairing.INSTANCE.credentialsFor(device.host);
+            if (creds != null && !creds.isEmpty()) {
+                AirPlayPairingStore.saveCredentials(
+                        appContext, device.host, identity, creds);
+                AirPlayPairingStore.clearBlocked(appContext, device.host, identity);
+                Diag.log("ap2", device.name
+                        + " HAP 配对凭据已保存，下次连接直接 pair-verify");
+            }
+            return est;
+        }
+
+        Diag.log("ap2", device.name + " 使用临时配对 3939");
+        return AirPlayPairing.INSTANCE.connect(device.host, device.port, 12000, "");
+    }
+
     void prepare() {
         try {
-            Diag.log("ap2", "开始 HAP 临时配对 " + device.name
-                    + " (" + device.host + ":" + device.port + ")");
-            AirPlayPairing.Established est = AirPlayPairing.INSTANCE.connect(
-                    device.host, device.port, 12000);
+            String identity = device.passwordIdentity();
+            long blockedUntil = AirPlayPairingStore.blockedUntil(
+                    appContext, device.host, identity);
+            long now = System.currentTimeMillis();
+            if (blockedUntil > now) {
+                long remain = Math.max(1L, (blockedUntil - now + 999L) / 1000L);
+                throw new AirPlayPairing.PairingBackoff(
+                        "cooldown",
+                        "HomePod is still in pairing backoff",
+                        (int) Math.min(Integer.MAX_VALUE, remain));
+            }
+
+            Boolean probed = AirPlayPairing.INSTANCE.probePasswordRequired(
+                    device.host, device.port, 2500);
+            effectiveRequiresPassword = probed != null ? probed : device.requiresPassword;
+            boolean justEnabled = false;
+            if (probed != null) {
+                boolean wasRequired = AirPlayPasswordStore.wasPasswordRequired(
+                        appContext, device.host, device.passwordIdentity());
+                justEnabled = probed && !wasRequired;
+                AirPlayPasswordStore.setPasswordRequired(appContext, device.host,
+                        device.passwordIdentity(), probed);
+                if (justEnabled) {
+
+
+                    AirPlayPasswordStore.clear(appContext, device.host,
+                            device.passwordIdentity());
+                    AirPlayPairingStore.clearCredentials(appContext, device.host,
+                            device.passwordIdentity());
+                    AirPlayPairingStore.clearBlocked(appContext, device.host,
+                            device.passwordIdentity());
+                    password = "";
+                }
+            }
+            Diag.log("ap2", device.name + " 密码探测: "
+                    + (probed == null ? "失败，沿用 mDNS pw=" + device.requiresPassword
+                    : probed ? "需要密码" : "不需要密码")
+                    + (justEnabled ? "，从无密码变为有密码，要求重新输入" : ""));
+            Diag.log("ap2", "开始 HAP 配对 " + device.name
+                    + " (" + device.host + ":" + device.port + ")"
+                    + (effectiveRequiresPassword && !password.isEmpty()
+                    ? "（使用已保存密码）" : ""));
+            AirPlayPairing.Established est = connectEstablished();
             established = est;
             if (stopped) {
                 closeQuietly();
@@ -97,7 +201,43 @@ final class ReceiverSession {
             Diag.log("ap2", "配对成功 " + device.name + "，等待统一开流时钟");
         } catch (Throwable e) {
             ended = true;
+            if (e instanceof AirPlayPairing.PairingBackoff) {
+                int retry = Math.max(1,
+                        ((AirPlayPairing.PairingBackoff) e).getRetryAfterSeconds());
+                long until = System.currentTimeMillis() + retry * 1000L;
+                AirPlayPairingStore.setBlockedUntil(appContext, device.host,
+                        device.passwordIdentity(), until);
+                Diag.log("ap2", device.name + " 配对被限流: " + e.getMessage()
+                        + "，冷却 " + retry + " 秒");
+                listener.onPairingBackoff(this, retry);
+                listener.onError(this, "HomePod 正在限制配对，密码还没被检查；请重启 HomePod 后再试");
+                closeQuietly();
+                return;
+            }
+            if (e instanceof AirPlayPairing.WrongPin) {
+                AirPlayPairingStore.clearCredentials(appContext, device.host,
+                        device.passwordIdentity());
+                Diag.log("ap2", device.name + " 配对 PIN/密码被拒绝: " + e.getMessage());
+                listener.onPasswordRequired(this, true, true);
+                listener.onError(this, "配对失败，请重新输入密码");
+                return;
+            }
+            if (e instanceof AirPlayPairing.PasswordRequired) {
+                AirPlayPairingStore.clearCredentials(appContext, device.host,
+                        device.passwordIdentity());
+                boolean wrongPassword = !password.isEmpty();
+                Diag.log("ap2", device.name
+                        + (wrongPassword ? " AirPlay 密码错误" : " 需要 AirPlay 密码")
+                        + ": " + e.getMessage());
+                listener.onPasswordRequired(this, wrongPassword, true);
+                listener.onError(this, wrongPassword
+                        ? "AirPlay 密码错误，请重新输入"
+                        : "需要 AirPlay 密码，请输入密码后重试");
+                return;
+            }
             if (e instanceof AirPlayPairing.PinRequired) {
+                AirPlayPairingStore.clearCredentials(appContext, device.host,
+                        device.passwordIdentity());
                 Diag.log("ap2", device.name + " 要求 PIN 配对: " + e.getMessage());
                 listener.onError(this, "HomePod 要求 PIN 配对：请先在 iPhone「家庭」App 里"
                         + "把「扬声器访问」设为「同一网络」或「所有人」，再重试");
@@ -108,6 +248,16 @@ final class ReceiverSession {
                 msg = e.getClass().getSimpleName();
             }
             Diag.log("ap2", device.name + " 配对失败: " + msg);
+            if (e instanceof AirPlayPairing.PairingFailed
+                    && (msg.contains("authentication")
+                    || msg.contains("rejected")
+                    || msg.contains("HTTP 401")
+                    || msg.contains("PIN")
+                    || msg.contains("password"))) {
+                listener.onPasswordRequired(this, true, true);
+                listener.onError(this, "配对失败，请重新输入密码");
+                return;
+            }
             listener.onError(this, msg);
             closeQuietly();
         }
@@ -196,6 +346,19 @@ final class ReceiverSession {
         }
     }
 
+    void setUltraModeEnabled(boolean enabled, boolean multiDevice) {
+        ultraMode = enabled;
+        ultraMultiDevice = multiDevice;
+        AirPlaySession s = audio;
+        if (s != null) {
+            s.setUltraModeEnabled(enabled, multiDevice);
+        }
+    }
+
+    void setPassword(String value) {
+        password = value == null ? "" : value;
+    }
+
     String localIp() {
         AirPlayPairing.Established est = established;
         return est == null ? null : est.getLocalIp();
@@ -251,7 +414,7 @@ final class ReceiverSession {
                     established.getLocalIp(),
                     established.getChannel(),
                     established.getK64(),
-                    new RingSource(ring),
+                    new RingSource(ring, ultraMode),
                     SAMPLE_RATE,
                     onStreaming,
                     epochNtp,
@@ -268,9 +431,11 @@ final class ReceiverSession {
                         return Unit.INSTANCE;
                     });
             s.setAlacCompressionEnabled(alacCompressionEnabled);
+            s.setPassword(password);
             s.setNativeModeEnabled(nativeMode);
             s.setWeakNetworkEnabled(weakNetworkMode);
             s.setPerformanceModeEnabled(performanceMode);
+            s.setUltraModeEnabled(ultraMode, ultraMultiDevice);
             s.setMultiSelectAirPlay(multiSelectAirPlay);
             s.setGroupContainsGroupLeader(groupContainsGroupLeader);
             s.setDmapMetadataEnabled(dmapMetadataEnabled);
@@ -303,6 +468,10 @@ final class ReceiverSession {
             }
             Diag.log("ap2", device.name + " 音频失败: " + msg);
             if (!stopped) {
+                if (msg.contains("AirPlay 需要密码") || msg.contains("AirPlay 密码错误")) {
+                    listener.onPasswordRequired(this,
+                            msg.contains("密码错误"), false);
+                }
                 listener.onError(this, msg);
             }
         } finally {
@@ -365,14 +534,36 @@ final class ReceiverSession {
     }
 
     private static final class RingSource implements AirPlaySession.PcmSource {
-        private final AudioBuffer ring;
 
-        RingSource(AudioBuffer ring) {
+
+        private static final int ULTRA_HIGH_WATER_FRAMES = 44100 * 400 / 1000;
+        private static final int ULTRA_LOW_WATER_FRAMES = 44100 * 200 / 1000;
+        private final AudioBuffer ring;
+        private final boolean ultraMode;
+        private long lastDropLogMs;
+
+        RingSource(AudioBuffer ring, boolean ultraMode) {
             this.ring = ring;
+            this.ultraMode = ultraMode;
         }
 
         @Override
         public short[] nextInterleaved() {
+            if (ultraMode) {
+
+
+                int queued = ring.audioFrames();
+                if (queued > ULTRA_HIGH_WATER_FRAMES) {
+                    int dropped = ring.dropOldestFrames(
+                            queued - ULTRA_LOW_WATER_FRAMES);
+                    long now = System.currentTimeMillis();
+                    if (now - lastDropLogMs >= 1000L) {
+                        lastDropLogMs = now;
+                        Diag.log("audio", "极致水位负反馈: 队列 " + queued
+                                + " 帧，丢弃 " + dropped + " 帧");
+                    }
+                }
+            }
             if (ring.bufferedFrames() < 352) {
                 return null;
             }

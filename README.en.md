@@ -12,9 +12,9 @@ Stream audio from an Android phone to HomePod and HomePod mini on the same Wi-Fi
 **Free · No ads · No account · Local network audio streaming.**  
 **Sound Glow · Full Siri control · Albums, tracks, and artwork synced with Apple.**
 
-[Download 1.5.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.5.0) · [Features](#features) · [Build from source](#build)
+[Project homepage](https://github.com/luowodeshijie/XiangTou) · [Download 1.6.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.6.0) · [Features](#features) · [Build from source](#build)
 
-> This repository is the Apache-2.0 source release of XiangTou 1.5.0. It contains the complete business logic, AirPlay 2 protocol implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
+> This repository is the Apache-2.0 source release of XiangTou 1.6.0. It contains the complete business logic, AirPlay 2 protocol implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
 
 ## Core experience
 
@@ -38,13 +38,14 @@ Album, track title, artist, artwork, and playback progress are read from the sys
 
 ## Cast modes
 
-In the Playback Delay card on the Audio page, choose one of three mutually exclusive modes for the current network:
+In the Playback Delay card on the Audio page, choose one of four mutually exclusive modes for the current network:
 
 - **Native (default)**: 2.0 s protocol buffer, standard NTP/RAOP timeline, tuned for compatibility and long-session stability; selected on first launch.
-- **Performance**: 0.25 s buffer, a low queue and startup PCM discard for the lowest latency; best on strong networks at short range.
+- **Performance**: 0.25 s fixed protocol buffer, a low queue and startup PCM discard; best on strong networks at short range.
 - **Weak network**: 0.8 s buffer, sync0 bursts and a larger retransmission cache for Wi-Fi jitter, router queues, or walls; the trade-off is higher latency.
+- **Ultra**: requests 0.2 s for one device and 0.225 s for two, then follows the latency returned by HomePod in SETUP; the shortest startup lead and the smallest jitter margin, intended for strong networks only.
 
-Extra buffer adds delay on top of the mode baseline (default 0); the slider is disabled in Performance mode.
+Extra buffer adds delay on top of the mode baseline (default 0); the slider is hidden in Performance and Ultra modes.
 
 ## Features
 
@@ -81,7 +82,7 @@ Extra buffer adds delay on top of the mode baseline (default 0); the slider is d
 
 ## Installation
 
-The Git repository does not contain a signed APK; the 1.5.0 installer is published as a [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.5.0) asset. See the next section to build from source.
+The Git repository does not contain a signed APK; the 1.6.0 installer is published as a [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.6.0) asset. See the next section to build from source.
 
 The open-source build uses the package name `com.shengqiong.glow.oss` and is signed with the project release JKS; it will not overwrite other builds using the package name `com.shengqiong.glow`. APKs with the same package name but different signatures cannot be installed over each other.
 
@@ -168,7 +169,7 @@ tools/test/                                     local protocol and audio test sc
 
 ## Current version
 
-Current source version: `1.5.0` (`versionCode 49`).
+Current source version: `1.6.0` (`versionCode 115`).
 
 ## License
 
