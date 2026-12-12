@@ -12,9 +12,9 @@ Stream audio from an Android phone to HomePod and HomePod mini on the same Wi-Fi
 **Free · No ads · No account · Local network audio streaming.**  
 **Sound Glow · Full Siri control · Albums, tracks, and artwork synced with Apple.**
 
-[Download latest](https://github.com/luowodeshijie/XiangTou/releases/latest) · [Features](#features) · [Build from source](#build)
+[Download latest](https://github.com/luowodeshijie/XiangTou/releases/download/v1.7.1/XiangTou-1.7.1.apk) · [Features](#features) · [Build from source](#build)
 
-> This repository is the Apache-2.0 source release of XiangTou 1.7.0. It contains the complete business logic, AirPlay 2 and standard DLNA receiver implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
+> This repository is the Apache-2.0 source release of XiangTou 1.7.1. It contains the complete business logic, AirPlay 2 and standard DLNA receiver implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
 
 ## Core experience
 
@@ -93,7 +93,7 @@ Turn on “DLNA casting” on the HomePod page and music apps can discover “�
 
 ## Installation
 
-The Git repository does not contain a signed APK; the installer is published as a [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/latest) asset. See the next section to build from source.
+The Git repository does not contain a signed APK; the installer is published as a [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.7.1) asset. See the next section to build from source.
 
 The open-source build uses the package name `com.shengqiong.glow.oss` and is signed with the project release JKS; it will not overwrite other builds using the package name `com.shengqiong.glow`. APKs with the same package name but different signatures cannot be installed over each other.
 
@@ -180,7 +180,7 @@ tools/test/                                     local protocol and audio test sc
 
 ## Current version
 
-Current source version: `1.7.0` (`versionCode 143`).
+Current source version: `1.7.1` (`versionCode 156`).
 
 ## License
 
