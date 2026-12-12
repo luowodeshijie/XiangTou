@@ -12,9 +12,9 @@
 **免费 · 无广告 · 无账号 · 局域网音频传输。**  
 **声音光晕 · 完整的 Siri 控制 · 专辑、歌曲与封面同 Apple 同步。**
 
-[项目主页](https://github.com/luowodeshijie/XiangTou) · [下载 1.6.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.6.0) · [功能](#功能) · [从源码构建](#构建)
+[下载最新版](https://github.com/luowodeshijie/XiangTou/releases/latest) · [功能](#功能) · [从源码构建](#构建)
 
-> 本仓库是响投 1.6.0 的 Apache-2.0 源码发行，包含完整业务代码、AirPlay 2 协议实现、资源与本地构建脚本。开源构建使用包名 `com.shengqiong.glow.oss`，应用显示名称为「响投」；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。
+> 本仓库是响投 1.7.0 的 Apache-2.0 源码发行，包含完整业务代码、AirPlay 2 与标准 DLNA 接收实现、资源与本地构建脚本。开源构建使用包名 `com.shengqiong.glow.oss`，应用显示名称为「响投」；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。
 
 ## 核心体验
 
@@ -72,6 +72,17 @@
 - 深色 / 浅色模式，切换后保留已选设备。
 - 液态玻璃界面；支持 ColorOS 控制中心磁贴，点击即连。
 
+### DLNA 投送
+
+在 HomePod 页的「播放源」卡片打开「DLNA 投送」，音乐 App 即可通过标准 DLNA 发现「响投 (HomePod)」并投送音频：
+
+- 响投只作为接收端，音频由音乐 App 直接送到 HomePod，手机本机不发声。
+- 支持 MP3、AAC、FLAC、WAV、OGG 等常见格式；不支持 HLS。
+- 开启时展示四步引导；收到投送后可回到响投查看进度并断开连接。
+- DLNA 模式下隐藏无障碍采集入口，避免误触。
+- 仅在 DLNA 投送时创建系统媒体会话，通知栏与锁屏可显示封面、歌名并控制播放、暂停、进度与上一首 / 下一首。
+- 仅实现标准 UPnP/DLNA，不包含 QPlay 等厂商私有扩展。
+
 ### 音频链路
 
 - 内部音频、麦克风、Root 系统音频采集。
@@ -82,7 +93,7 @@
 
 ## 安装
 
-Git 仓库本身不存放已签名 APK；1.6.0 的安装包作为 [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.6.0) 附件发布。从源码构建见下一节。
+Git 仓库本身不存放已签名 APK；安装包作为 [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/latest) 附件发布。从源码构建见下一节。
 
 开源版使用包名 `com.shengqiong.glow.oss`，签名沿用项目发布 JKS；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。同包名但不同签名的 APK 不能互相覆盖安装。
 
@@ -140,6 +151,7 @@ KOTLINC=/path/to/kotlinc ./tools/test/run_protocol_smoke.sh
 ```
 app/src/main/java/com/shengqiong/glow/          应用业务、UI、设备发现、音频管线
 app/src/main/java/com/shengqiong/glow/airplay/  AirPlay 2 会话、配对、加密、RTP/ALAC
+app/src/main/java/com/shengqiong/glow/Dlna*.java  DLNA 接收端、解码与桥接
 app/src/main/cpp/                               ALAC JNI 与 Apple ALAC 编码器
 app/src/main/res/                               布局、图标、字体、法律文本
 licenses/NotoSansSC-OFL.txt                     Noto Sans SC 字体许可证
@@ -169,7 +181,7 @@ tools/test/                                     协议与音频的本地测试�
 
 ## 当前版本
 
-当前源码版本：`1.6.0`（`versionCode 115`）。
+当前源码版本：`1.7.0`（`versionCode 143`）。
 
 ## 许可证
 

@@ -289,7 +289,7 @@ public final class UpdateChecker {
 
     private static String installedVersionName(Context context) {
         if (context == null) {
-            return "1.6.0";
+            return "1.7.0";
         }
         try {
             PackageInfo info = context.getPackageManager()
@@ -297,7 +297,7 @@ public final class UpdateChecker {
             String name = info.versionName;
             return name == null || name.trim().isEmpty() ? "1.6.0" : name;
         } catch (Throwable ignored) {
-            return "1.6.0";
+            return "1.7.0";
         }
     }
 

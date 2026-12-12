@@ -344,6 +344,9 @@ class AirPlaySession(
     private var pendingProgressDurationMs: Long = 0L
 
     @Volatile
+    private var pendingProgressPlaying = true
+
+    @Volatile
     private var pendingArtwork: ByteArray? = null
 
     @Volatile
@@ -376,9 +379,10 @@ class AirPlaySession(
         metadataDirty.set(true)
     }
 
-    fun setProgress(positionMs: Long, durationMs: Long) {
+    fun setProgress(positionMs: Long, durationMs: Long, playing: Boolean = true) {
         pendingProgressPositionMs = Math.max(0L, positionMs)
         pendingProgressDurationMs = Math.max(0L, durationMs)
+        pendingProgressPlaying = playing
         progressDirty.set(true)
     }
 
@@ -493,9 +497,10 @@ class AirPlaySession(
     private fun flushProgressNow(): Boolean {
         val elapsed = pendingProgressPositionMs
         val duration = pendingProgressDurationMs
+        val playing = pendingProgressPlaying
         progressDirty.set(false)
         return try {
-            val body = MediaRemote.nowPlayingProgress(elapsed, duration)
+            val body = MediaRemote.nowPlayingProgress(elapsed, duration, playing)
             val resp = rtsp(
                 "POST", "/command", body,
                 "application/x-apple-binary-plist",
@@ -1569,15 +1574,17 @@ class AirPlaySession(
                         if (ok) controlFailures = 0 else controlFailures++
                     }
                 }
-                if (!ultraMode && controlFailures >= 3) {
-
+                if (controlFailures >= 3 && controlFailures < 30
+                    && controlFailures % 3 == 0) {
+                    ProtocolLog.log(
+                        "[$TAG] control channel failed $controlFailures times — " +
+                            "keeping audio alive")
+                }
+                if (controlFailures >= 30) {
                     ProtocolLog.log(
                         "[$TAG] control channel failed $controlFailures times " +
                             "in a row — ending session")
                     break
-                } else if (ultraMode && controlFailures >= 3 && controlFailures % 10 == 0) {
-                    ProtocolLog.log(
-                        "[$TAG] ultra: control failures $controlFailures, keep audio direct")
                 }
                 drainRetransmits()
                 Thread.sleep(if (performanceMode || ultraMode) 1L else 2L)

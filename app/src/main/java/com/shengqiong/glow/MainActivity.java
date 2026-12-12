@@ -69,6 +69,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     public static final String ACTION_CONNECT_LAST = "com.shengqiong.glow.oss.action.CONNECT_LAST";
     public static final String ACTION_OPEN_PLAYER = "com.shengqiong.glow.oss.action.OPEN_PLAYER";
 
+    private static final String PREF_DLNA_MODE = "dlna_mode_enabled";
     private static final int REQ_PERMS = 1001;
     private static final int REQ_PROJECTION = 1002;
     private static final int REQ_SHIZUKU = 1003;
@@ -83,6 +84,19 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private static final int PAGE_SETTINGS = 3;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable dlnaTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!dlnaMode || isFinishing()) {
+                return;
+            }
+            if (!DlnaBridge.isRunning()) {
+                DlnaIdleService.ensureStarted(MainActivity.this);
+            }
+            refreshDlnaHint();
+            main.postDelayed(this, 1500L);
+        }
+    };
     private final Map<String, DeviceScanner.Device> devices = new LinkedHashMap<>();
     private final StringBuilder logBuffer = new StringBuilder();
 
@@ -114,6 +128,14 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private ViewGroup contentLayer;
     private boolean tabGlassRefreshPosted;
     private LiquidSegmentedControl sourceControl;
+    private GlassSwitch dlnaSwitch;
+    private TextView dlnaHint;
+    private TextView dlnaDisconnect;
+    private boolean dlnaSourcePrompted;
+    private boolean dlnaPromptPending;
+    private boolean resumed;
+    private boolean dlnaMode;
+    private boolean syncingDlna;
     private View accessibilityBlock;
     private GlassSwitch accessibilitySwitch;
     private TextView accessibilityHint;
@@ -422,6 +444,10 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             Diag.log("shizuku", "注册 Shizuku 权限回调失败: " + e.getMessage());
         }
         sourceMode = SourceMode.load(this);
+        dlnaMode = prefs.getBoolean(PREF_DLNA_MODE, false);
+        if (dlnaMode) {
+            DlnaIdleService.ensureStarted(this);
+        }
         rootPermissionGranted = prefs.getBoolean("root_ever_granted", false);
         restoredHosts.clear();
         String savedHosts = prefs.getString(PREF_LAST_SELECTED_HOSTS, "");
@@ -453,6 +479,34 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         statusSpin = findViewById(R.id.status_spin);
         sourceControl = findViewById(R.id.source_control);
         sourceControl.setItems("内部音频", "麦克风", "Shizuku", "Root");
+        dlnaSwitch = findViewById(R.id.switch_dlna);
+        dlnaHint = findViewById(R.id.dlna_hint);
+        dlnaDisconnect = findViewById(R.id.dlna_disconnect);
+        if (dlnaDisconnect != null) {
+            dlnaDisconnect.setOnClickListener(v -> {
+                if (casting) {
+                    stopCasting();
+                }
+                DlnaBridge.disconnect();
+                refreshDlnaHint();
+                GlassToast.show(this, "已断开 DLNA 连接", false);
+            });
+        }
+        if (dlnaSwitch != null) {
+            dlnaSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (!syncingDlna) {
+                    onDlnaSwitchChanged(isChecked);
+                }
+            });
+        }
+        if (dlnaHint != null) {
+            dlnaHint.setOnLongClickListener(view -> {
+                String info = CastCoordinator.get().dlnaInfo();
+                GlassToast.show(this, info.isEmpty()
+                        ? "DLNA 尚未启动：先选择 HomePod 并点开始投送" : info, true);
+                return true;
+            });
+        }
         accessibilityBlock = findViewById(R.id.accessibility_block);
         accessibilitySwitch = findViewById(R.id.switch_auto_cast);
         accessibilityHint = findViewById(R.id.accessibility_hint);
@@ -496,6 +550,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         int iconColor = getColor(R.color.text);
         ensureIcon(R.id.btn_add, R.drawable.ic_plus, iconColor);
         ensureIcon(R.id.btn_scan, R.drawable.ic_refresh, getColor(R.color.text_secondary));
+        updateDlnaUi();
     }
 
     private void restoreSelectionState(Bundle state) {
@@ -1447,7 +1502,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         persistSelection();
         pendingDevices = devices;
         ensurePermissions(() -> {
-            if (sourceMode == 0) {
+            if (sourceMode == 0 && !dlnaMode) {
                 AutoCastAccessibilityService.armIfEnabled(this);
                 MediaProjectionManager manager =
                         (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
@@ -1505,7 +1560,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private void ensurePermissions(Runnable then) {
         List<String> missing = new ArrayList<>();
 
-        if (SourceMode.needsRecordPermission(sourceMode)
+        if (!dlnaMode && SourceMode.needsRecordPermission(sourceMode)
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             missing.add(Manifest.permission.RECORD_AUDIO);
@@ -1608,6 +1663,9 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         if (devices == null || devices.isEmpty()) {
             return;
         }
+        if (dlnaMode) {
+            DlnaIdleService.ensureStarted(this);
+        }
         DeviceScanner.Device first = devices.get(0);
         StringBuilder names = new StringBuilder();
         String[] encoded = new String[devices.size()];
@@ -1640,9 +1698,13 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                         devices.size() == 2
                                 && prefs.getString("stereo_left_host", "")
                                 .equals(devices.get(1).host))
-                .putExtra(CastingService.EXTRA_INTERNAL, sourceMode == SourceMode.INTERNAL)
-                .putExtra(CastingService.EXTRA_SHIZUKU, sourceMode == SourceMode.SHIZUKU)
-                .putExtra(CastingService.EXTRA_ROOT, sourceMode == SourceMode.ROOT)
+                .putExtra(CastingService.EXTRA_INTERNAL,
+                        !dlnaMode && sourceMode == SourceMode.INTERNAL)
+                .putExtra(CastingService.EXTRA_SHIZUKU,
+                        !dlnaMode && sourceMode == SourceMode.SHIZUKU)
+                .putExtra(CastingService.EXTRA_ROOT,
+                        !dlnaMode && sourceMode == SourceMode.ROOT)
+                .putExtra(CastingService.EXTRA_DLNA, dlnaMode)
                 .putExtra(CastingService.EXTRA_LATENCY, playbackDelayFrames())
                 .putExtra(CastingService.EXTRA_GLOW, chkGlow.isChecked());
         if (data != null) {
@@ -1652,7 +1714,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         casting = true;
 
         CastCoordinator.get().setInitialVolume(-1);
-        setStatus("正在连接", "", R.color.warn, true);
+        setStatus(dlnaMode ? "正在连接（DLNA）" : "正在连接", "", R.color.warn, true);
         if (Build.VERSION.SDK_INT >= 26) {
             startForegroundService(intent);
         } else {
@@ -1983,7 +2045,127 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         updateCastButton();
     }
 
+    private void onDlnaSwitchChanged(boolean checked) {
+        if (prefs == null) {
+            return;
+        }
+        boolean wasDlna = dlnaMode;
+        dlnaMode = checked;
+        prefs.edit().putBoolean(PREF_DLNA_MODE, checked).apply();
+        updateDlnaUi();
+        if (checked) {
+            DlnaIdleService.ensureStarted(this);
+            if (casting) {
+                stopCasting();
+                setStatus("准备就绪", "", R.color.ok, false);
+            }
+            updateDlnaUi();
+            showDlnaTutorial();
+        } else {
+            dlnaSourcePrompted = false;
+            dlnaPromptPending = false;
+            CastCoordinator.get().stopMetadataMonitor();
+            if (wasDlna && casting) {
+                stopCasting();
+                setStatus("准备就绪", "", R.color.ok, false);
+            }
+            DlnaIdleService.finish(this);
+            main.removeCallbacks(dlnaTick);
+        }
+    }
+
+    private void updateDlnaUi() {
+        if (dlnaSwitch != null && dlnaSwitch.isChecked() != dlnaMode) {
+            syncingDlna = true;
+            dlnaSwitch.setChecked(dlnaMode);
+            syncingDlna = false;
+        }
+        if (sourceControl != null) {
+            sourceControl.setEnabled(!dlnaMode);
+            sourceControl.setAlpha(dlnaMode ? 0.45f : 1f);
+        }
+        refreshDlnaHint();
+        refreshAccessibilityToggle();
+        main.removeCallbacks(dlnaTick);
+        if (dlnaMode) {
+            main.postDelayed(dlnaTick, 600L);
+        }
+    }
+
+    private void showDlnaTutorial() {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        new GlassDialog.Builder(this, glassBackdrop)
+                .icon(R.drawable.ic_airplay)
+                .title("DLNA 投送已开启")
+                .message("1. 打开支持 DLNA 投送功能的音乐 App。\n"
+                        + "2. 在播放页点「投送 / 连接设备」。\n"
+                        + "3. 选择「响投 (HomePod)」。\n"
+                        + "4. 回到响投的 HomePod 页面，点「开始投送」，声音就会投送至 HomePod。")
+                .positive("知道了", null)
+                .show();
+    }
+
+    private void showDlnaConnectedPrompt() {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        new GlassDialog.Builder(this, glassBackdrop)
+                .icon(R.drawable.ic_homepod)
+                .title("已连接 DLNA 投送")
+                .message("检测到音乐 App 正在通过 DLNA 投送音频。\n\n"
+                        + "点击「去投送」回到 HomePod 页面，选择音箱并点「开始投送」，"
+                        + "音频就会从 HomePod 播放。")
+                .positive("去投送", () -> showPage(PAGE_HOME))
+                .negative("稍后", null)
+                .show();
+    }
+
+    private void refreshDlnaHint() {
+        if (dlnaHint == null) {
+            return;
+        }
+        boolean hasSource = dlnaMode && DlnaBridge.hasSource();
+        if (!hasSource) {
+            dlnaSourcePrompted = false;
+            dlnaPromptPending = false;
+        } else if (!dlnaSourcePrompted) {
+            dlnaSourcePrompted = true;
+            if (resumed) {
+                showDlnaConnectedPrompt();
+            } else {
+                dlnaPromptPending = true;
+            }
+        }
+        if (dlnaDisconnect != null) {
+            dlnaDisconnect.setVisibility(dlnaMode && DlnaBridge.hasSource()
+                    ? View.VISIBLE : View.GONE);
+        }
+        if (!dlnaMode) {
+            dlnaHint.setText("开启后可由音乐 App 直接把音频投到 HomePod");
+            return;
+        }
+        if (!DlnaBridge.isRunning()) {
+            dlnaHint.setText("DLNA 正在启动，请稍候…");
+            return;
+        }
+        if (DlnaBridge.hasSource()) {
+            CastCoordinator.get().ensureMetadataMonitor(this);
+            dlnaHint.setText("正在接收音乐 App 的投送 · 如需停止请点下方「断开 DLNA 连接」");
+            return;
+        }
+        dlnaHint.setText("DLNA 功能已开启，请前往音乐 App 的投送功能选择「响投 (HomePod)」");
+    }
+
     private void selectSourceMode(int index) {
+        if (dlnaMode) {
+            dlnaMode = false;
+            prefs.edit().putBoolean(PREF_DLNA_MODE, false).apply();
+            if (casting) {
+                stopCasting();
+            }
+        }
         int previous = sourceMode;
         sourceMode = SourceMode.clamp(index);
         SourceMode.save(this, sourceMode);
@@ -2028,7 +2210,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         if (accessibilityBlock == null || accessibilitySwitch == null || prefs == null) {
             return;
         }
-        boolean show = sourceMode == SourceMode.INTERNAL;
+        boolean show = sourceMode == SourceMode.INTERNAL && !dlnaMode;
         accessibilityBlock.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) {
             return;
@@ -2171,6 +2353,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     private void refreshState() {
+        updateDlnaUi();
         CastCoordinator engine = CastCoordinator.get();
         if (engine.isActive()) {
             casting = true;
@@ -2376,6 +2559,16 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (dlnaPromptPending && dlnaMode && DlnaBridge.hasSource()) {
+            dlnaPromptPending = false;
+            showDlnaConnectedPrompt();
+        }
+        if (dlnaMode) {
+            DlnaIdleService.ensureStarted(this);
+            main.removeCallbacks(dlnaTick);
+            main.postDelayed(dlnaTick, 600L);
+        }
         if (prefs != null) {
             SettingsPage.applyHideBackground(this,
                     prefs.getBoolean(SettingsPage.PREF_HIDE_BACKGROUND, false));
@@ -2404,6 +2597,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
         if (audioPage != null) {
             audioPage.onHidden();
         }
@@ -2579,6 +2773,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             setStatus(title, sub, connecting ? R.color.warn : (active ? R.color.ok : R.color.muted),
                     connecting);
             updateCastButton();
+            updateDlnaUi();
             if (audioPage != null) {
                 audioPage.refresh(channelPair());
             }

@@ -88,12 +88,13 @@ public final class CastTileService extends TileService {
         }
 
         int sourceMode = SourceMode.load(this);
-        if (sourceMode == SourceMode.INTERNAL
+        boolean dlna = prefs.getBoolean("dlna_mode_enabled", false);
+        if (!dlna && (sourceMode == SourceMode.INTERNAL
                 || (sourceMode == SourceMode.MIC
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED)
                 || (sourceMode == SourceMode.SHIZUKU
-                && !ShizukuAccess.hasPermission())) {
+                && !ShizukuAccess.hasPermission()))) {
 
             openLaunchActivity();
             return;
@@ -242,6 +243,10 @@ public final class CastTileService extends TileService {
             return;
         }
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        boolean dlnaMode = prefs.getBoolean("dlna_mode_enabled", false);
+        if (dlnaMode) {
+            DlnaIdleService.ensureStarted(context);
+        }
         int layout = ChannelLayout.fromPref(prefs.getString(ChannelLayout.PREF_KEY, "multi"));
         if (!ChannelLayout.supports(layout, devices.size())) {
             layout = ChannelLayout.MULTI;
@@ -284,9 +289,13 @@ public final class CastTileService extends TileService {
                 .putExtra(CastingService.EXTRA_CHANNEL_LAYOUT, layout)
                 .putExtra(CastingService.EXTRA_CHANNEL_DELAY_MS, delayMs)
                 .putExtra(CastingService.EXTRA_SWAP_STEREO, swap)
-                .putExtra(CastingService.EXTRA_INTERNAL, sourceMode == SourceMode.INTERNAL)
-                .putExtra(CastingService.EXTRA_SHIZUKU, sourceMode == SourceMode.SHIZUKU)
-                .putExtra(CastingService.EXTRA_ROOT, sourceMode == SourceMode.ROOT)
+                .putExtra(CastingService.EXTRA_INTERNAL,
+                        !dlnaMode && sourceMode == SourceMode.INTERNAL)
+                .putExtra(CastingService.EXTRA_SHIZUKU,
+                        !dlnaMode && sourceMode == SourceMode.SHIZUKU)
+                .putExtra(CastingService.EXTRA_ROOT,
+                        !dlnaMode && sourceMode == SourceMode.ROOT)
+                .putExtra(CastingService.EXTRA_DLNA, dlnaMode)
                 .putExtra(CastingService.EXTRA_LATENCY, delayMs * 44100 / 1000)
                 .putExtra(CastingService.EXTRA_GLOW, prefs.getBoolean(PREF_GLOW, true));
 

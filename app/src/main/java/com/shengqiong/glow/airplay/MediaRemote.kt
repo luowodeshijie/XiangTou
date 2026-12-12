@@ -106,12 +106,13 @@ object MediaRemote {
         )
     }
 
-    fun nowPlayingProgress(elapsedMs: Long, durationMs: Long): ByteArray {
+    fun nowPlayingProgress(elapsedMs: Long, durationMs: Long, playing: Boolean = true): ByteArray {
+        val rate = if (playing) 1.0 else 0.0
         val info = linkedMapOf<String, Any?>(
             "kMRMediaRemoteNowPlayingInfoElapsedTime" to
                 (elapsedMs.coerceAtLeast(0L) / 1000.0),
-            "kMRMediaRemoteNowPlayingInfoPlaybackRate" to 1.0,
-            "kMRMediaRemoteNowPlayingInfoDefaultPlaybackRate" to 1.0,
+            "kMRMediaRemoteNowPlayingInfoPlaybackRate" to rate,
+            "kMRMediaRemoteNowPlayingInfoDefaultPlaybackRate" to rate,
             "kMRMediaRemoteNowPlayingInfoTimestamp" to
                 BplistDate(System.currentTimeMillis() / 1000.0),
         )

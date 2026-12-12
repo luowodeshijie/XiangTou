@@ -383,12 +383,12 @@ final class ReceiverSession {
         }
     }
 
-    void setProgress(long positionMs, long durationMs) {
+    void setProgress(long positionMs, long durationMs, boolean playing) {
         metaDurationMs = Math.max(0L, durationMs);
         metaPositionMs = Math.max(0L, positionMs);
         AirPlaySession s = audio;
         if (s != null) {
-            s.setProgress(metaPositionMs, metaDurationMs);
+            s.setProgress(metaPositionMs, metaDurationMs, playing);
         }
     }
 

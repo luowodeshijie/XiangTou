@@ -5,7 +5,7 @@ import android.os.SystemClock;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-public final class AudioPipeline {
+public final class AudioPipeline implements PcmSink {
 
     public static final int MODE_STEREO = 0;
     public static final int MODE_LEFT = 1;

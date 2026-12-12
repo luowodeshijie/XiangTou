@@ -12,9 +12,9 @@ Stream audio from an Android phone to HomePod and HomePod mini on the same Wi-Fi
 **Free · No ads · No account · Local network audio streaming.**  
 **Sound Glow · Full Siri control · Albums, tracks, and artwork synced with Apple.**
 
-[Project homepage](https://github.com/luowodeshijie/XiangTou) · [Download 1.6.0](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.6.0) · [Features](#features) · [Build from source](#build)
+[Download latest](https://github.com/luowodeshijie/XiangTou/releases/latest) · [Features](#features) · [Build from source](#build)
 
-> This repository is the Apache-2.0 source release of XiangTou 1.6.0. It contains the complete business logic, AirPlay 2 protocol implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
+> This repository is the Apache-2.0 source release of XiangTou 1.7.0. It contains the complete business logic, AirPlay 2 and standard DLNA receiver implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
 
 ## Core experience
 
@@ -72,6 +72,17 @@ Extra buffer adds delay on top of the mode baseline (default 0); the slider is h
 - Dark / light mode; selected devices are preserved after switching.
 - Liquid Glass UI; supports a ColorOS Control Center tile for one-tap connection.
 
+### DLNA casting
+
+Turn on “DLNA casting” on the HomePod page and music apps can discover “响投 (HomePod)” as a standard DLNA renderer:
+
+- XiangTou is a receiver only; audio goes from the music app to the HomePod, and the phone itself stays silent.
+- Supports MP3, AAC, FLAC, WAV and OGG; HLS is not supported.
+- A four-step guide appears when enabled, and the cast can be disconnected from the DLNA card.
+- The accessibility capture entry is hidden while DLNA mode is on.
+- A system media session is created only for DLNA casting, with artwork, title, play/pause, seek and previous/next controls.
+- Standard UPnP/DLNA only; no vendor-private extensions such as QPlay.
+
 ### Audio pipeline
 
 - Internal audio, microphone, and Root system audio capture.
@@ -82,7 +93,7 @@ Extra buffer adds delay on top of the mode baseline (default 0); the slider is h
 
 ## Installation
 
-The Git repository does not contain a signed APK; the 1.6.0 installer is published as a [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.6.0) asset. See the next section to build from source.
+The Git repository does not contain a signed APK; the installer is published as a [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/latest) asset. See the next section to build from source.
 
 The open-source build uses the package name `com.shengqiong.glow.oss` and is signed with the project release JKS; it will not overwrite other builds using the package name `com.shengqiong.glow`. APKs with the same package name but different signatures cannot be installed over each other.
 
@@ -169,7 +180,7 @@ tools/test/                                     local protocol and audio test sc
 
 ## Current version
 
-Current source version: `1.6.0` (`versionCode 115`).
+Current source version: `1.7.0` (`versionCode 143`).
 
 ## License
 

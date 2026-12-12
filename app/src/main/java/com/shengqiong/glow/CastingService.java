@@ -51,6 +51,7 @@ public class CastingService extends Service {
     public static final String EXTRA_INTERNAL = "internal";
     public static final String EXTRA_SHIZUKU = "shizuku_audio";
     public static final String EXTRA_ROOT = "root_audio";
+    public static final String EXTRA_DLNA = "dlna_audio";
     public static final String EXTRA_RESULT_CODE = "result_code";
     public static final String EXTRA_RESULT_DATA = "result_data";
     public static final String EXTRA_LATENCY = "latency";
@@ -74,7 +75,28 @@ public class CastingService extends Service {
     private CastMediaSession mediaSession;
     private volatile boolean rootMode;
     private volatile boolean shizukuMode;
+    private volatile boolean dlnaMode;
     private volatile boolean cleanedUp;
+    private int pushCount;
+
+    private final Runnable progressTicker = new Runnable() {
+        @Override
+        public void run() {
+            CastMediaSession session = mediaSession;
+            if (session == null || !CastCoordinator.get().isActive()) {
+                return;
+            }
+            CastCoordinator c = CastCoordinator.get();
+            session.updateProgress(c.isSourcePlaying(),
+                    c.metaPositionMs(),
+                    c.metaDurationMs());
+            pushCount++;
+            if (c.isDlnaProgress() && pushCount % 40 == 0) {
+                c.pushDlnaProgress();
+            }
+            mainHandler.postDelayed(this, 250L);
+        }
+    };
     private volatile boolean foregroundStarted;
     private String notificationName;
     private WifiManager.WifiLock lowLatencyWifiLock;
@@ -116,6 +138,7 @@ public class CastingService extends Service {
         }
         if (ACTION_STOP.equals(intent.getAction())) {
             Diag.log("service", "收到停止指令");
+            mainHandler.removeCallbacks(progressTicker);
             stopCastAndRestore();
             stopForeground(true);
             stopSelf();
@@ -148,8 +171,10 @@ public class CastingService extends Service {
         boolean internal = intent.getBooleanExtra(EXTRA_INTERNAL, true);
         boolean root = intent.getBooleanExtra(EXTRA_ROOT, false);
         boolean shizuku = intent.getBooleanExtra(EXTRA_SHIZUKU, false);
+        boolean dlna = intent.getBooleanExtra(EXTRA_DLNA, false);
         rootMode = root;
         shizukuMode = shizuku;
+        dlnaMode = dlna;
         cleanedUp = false;
         if (root) {
             RootTaskGuardService.start(this);
@@ -157,13 +182,20 @@ public class CastingService extends Service {
             RootTaskGuardService.stop(this);
         }
         String requestedName = intent.getStringExtra(EXTRA_NAME);
-        if (mediaSession == null) {
-            mediaSession = new CastMediaSession(this, requestedName);
-        } else {
-            mediaSession.updateTarget(requestedName);
+        if (dlna) {
+            if (mediaSession == null) {
+                mediaSession = new CastMediaSession(this, requestedName);
+            } else {
+                mediaSession.updateTarget(requestedName);
+            }
+        } else if (mediaSession != null) {
+            mediaSession.release();
+            mediaSession = null;
         }
-        startForegroundCompat(internal, root, shizuku, requestedName);
+        startForegroundCompat(internal, root, shizuku, dlna, requestedName);
         acquireCpuWakeLock();
+        mainHandler.removeCallbacks(progressTicker);
+        mainHandler.postDelayed(progressTicker, 400L);
 
         if (internal) {
             int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
@@ -233,7 +265,7 @@ public class CastingService extends Service {
         int channelDelayMs = intent.getIntExtra(EXTRA_CHANNEL_DELAY_MS, 0);
         CastCoordinator.get().setGlowEnabled(intent.getBooleanExtra(EXTRA_GLOW, true));
         CastCoordinator.get().start(this, targets, internal, root, shizuku, projection,
-                latency, channelLayout, channelDelayMs, swapStereo);
+                latency, channelLayout, channelDelayMs, swapStereo, dlna);
         acquireLowLatencyWifiLock();
         notificationName = CastCoordinator.get().targetName();
         updateNotification();
@@ -254,12 +286,15 @@ public class CastingService extends Service {
     }
 
     private void startForegroundCompat(boolean internal, boolean root, boolean shizuku,
-                                       String name) {
+                                       boolean dlna, String name) {
         notificationName = name;
         Notification notification = buildNotification();
         int type;
         if (internal) {
             type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+        } else if (dlna) {
+            type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0;
         } else if (root || shizuku) {
             type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0;
@@ -501,6 +536,7 @@ public class CastingService extends Service {
 
     @Override
     public void onDestroy() {
+        mainHandler.removeCallbacks(progressTicker);
         RUNNING = false;
         CastTileService.refresh(this);
         Diag.log("service", "服务销毁");

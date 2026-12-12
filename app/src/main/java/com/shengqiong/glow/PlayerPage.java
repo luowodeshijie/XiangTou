@@ -291,35 +291,40 @@ public final class PlayerPage {
         CastCoordinator c = CastCoordinator.get();
         boolean active = c.isActive();
         boolean starting = c.isStarting();
+        boolean dlnaOnly = !active && !starting && DlnaBridge.hasSource();
+        boolean controlled = (active && !starting) || dlnaOnly;
 
         String target = c.targetName();
         if (target == null || target.trim().isEmpty()) {
             target = "HomePod";
         }
-        deviceName.setText(target);
         String model = deviceModel == null || deviceModel.trim().isEmpty()
                 ? (deviceMini ? "HomePod mini" : "HomePod") : deviceModel;
-        boolean sourcePlaying = active && !starting && c.isSourcePlaying();
-        String playState = active
+        boolean sourcePlaying = controlled && c.isSourcePlaying();
+        String playState = dlnaOnly
                 ? (c.hasSourceController() && !sourcePlaying ? "已暂停" : "播放中")
-                : "已停止";
-        state.setText(model + " · " + (starting ? "正在连接" : playState));
+                : (active ? (c.hasSourceController() && !sourcePlaying ? "已暂停" : "播放中")
+                : "已停止");
+        deviceName.setText(dlnaOnly ? "响投 · DLNA" : target);
+        state.setText(dlnaOnly
+                ? "DLNA 接收 · " + playState
+                : model + " · " + (starting ? "正在连接" : playState));
         play.setImageResource(sourcePlaying ? R.drawable.ic_pause : R.drawable.ic_play);
-        play.setAlpha(active && !starting ? 1f : 0.55f);
+        play.setAlpha(controlled ? 1f : 0.55f);
         boolean canVolume = active && !starting;
         volumeDown.setAlpha(canVolume ? 1f : 0.45f);
         volumeUp.setAlpha(canVolume ? 1f : 0.45f);
         if (glow != null) {
-            glow.setActive(active && !starting);
+            glow.setActive(controlled);
         }
 
         String t = clean(c.metaTitle());
         String a = clean(c.metaArtist());
         if (t == null) {
-            t = "响投";
+            t = dlnaOnly ? "DLNA 接收中" : "响投";
         }
         if (a == null) {
-            a = "声音光晕 · 等待歌曲信息";
+            a = dlnaOnly ? "来自音乐 App 的投送" : "声音光晕 · 等待歌曲信息";
         }
         title.setText(t);
         artist.setText(a);
@@ -332,7 +337,7 @@ public final class PlayerPage {
 
         long durationMs = c.metaDurationMs();
         boolean timeKnown = durationMs > 0L;
-        boolean canSeek = timeKnown && active && !starting && c.hasSourceController();
+        boolean canSeek = timeKnown && controlled && c.hasSourceController();
         progress.setEnabled(canSeek);
         progress.setAlpha(canSeek ? 1f : 0.45f);
         total.setText(formatTime(durationMs, timeKnown));
@@ -382,6 +387,17 @@ public final class PlayerPage {
         }
         long now = SystemClock.elapsedRealtime();
         long metaPositionMs = c.metaPositionMs();
+        if (c.isDlnaProgress() && seekTargetMs < 0L) {
+            long value = Math.max(0L, Math.min(durationMs, metaPositionMs));
+            shownProgress = value * 10000f / durationMs;
+            progress.setProgress(Math.round(shownProgress));
+            if (now - lastElapsedAt >= 250L) {
+                lastElapsedAt = now;
+                elapsed.setText(formatTime(value, true));
+                total.setText(formatTime(durationMs, true));
+            }
+            return;
+        }
         boolean sourcePlaying = c.isSourcePlaying();
         if (sourcePlaying != lastSourcePlaying) {
 

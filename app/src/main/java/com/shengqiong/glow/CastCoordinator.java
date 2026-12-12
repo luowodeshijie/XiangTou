@@ -69,6 +69,15 @@ public final class CastCoordinator {
     private volatile List<AudioBuffer> rings = Collections.emptyList();
     private volatile AudioPipeline bus;
     private volatile AudioSource capture;
+    private volatile DlnaRenderer dlnaRenderer;
+
+    String dlnaInfo() {
+        DlnaRenderer renderer = dlnaRenderer;
+        if (renderer != null) {
+            return renderer.describe();
+        }
+        return DlnaBridge.describe();
+    }
     private volatile Thread captureStopThread;
     private volatile boolean active;
     private volatile boolean suspended;
@@ -221,7 +230,7 @@ public final class CastCoordinator {
             lastRequest = new StartRequest(request.context, request.devices,
                     request.internalAudio, request.rootAudio, request.shizukuAudio,
                     request.projection, frames, request.channelLayout,
-                    request.channelDelayMs, request.swapStereo);
+                    request.channelDelayMs, request.swapStereo, request.dlnaAudio);
         }
         for (AudioBuffer ring : rings) {
             ring.setDelayFrames(frames);
@@ -240,7 +249,7 @@ public final class CastCoordinator {
             lastRequest = new StartRequest(request.context, request.devices,
                     request.internalAudio, request.rootAudio, request.shizukuAudio,
                     request.projection, request.latency, request.channelLayout,
-                    value, request.swapStereo);
+                    value, request.swapStereo, request.dlnaAudio);
         }
         AudioPipeline pipeline = bus;
         if (pipeline != null) {
@@ -307,6 +316,15 @@ public final class CastCoordinator {
         return value.isEmpty() ? Collections.emptyList() : new ArrayList<>(value);
     }
 
+    private boolean dlnaSession() {
+        StartRequest request = lastRequest;
+        return request != null && request.dlnaAudio;
+    }
+
+    private boolean dlnaSource() {
+        return DlnaBridge.hasSource() && (!active || dlnaSession());
+    }
+
     public String metaTitle() {
         return lastMetaTitle;
     }
@@ -324,20 +342,43 @@ public final class CastCoordinator {
         return art == null ? null : art.clone();
     }
 
+    public byte[] metaArtworkRaw() {
+        return lastMetaArtwork;
+    }
+
     public long metaDurationMs() {
+        if (dlnaSource()) {
+            long value = DlnaBridge.duration();
+            if (value > 0L) {
+                return value;
+            }
+        }
         return lastMetaDurationMs;
     }
 
     public long metaPositionMs() {
+        if (dlnaSource()) {
+            return Math.max(0L, DlnaBridge.position());
+        }
         return lastMetaPositionMs;
     }
 
     public boolean isSourcePlaying() {
+        if (dlnaSource()) {
+            return DlnaBridge.playing();
+        }
         GlowPublisher c = glowController;
         return c != null && c.isPlaying();
     }
 
+    public boolean isDlnaProgress() {
+        return dlnaSource();
+    }
+
     public boolean hasSourceController() {
+        if (dlnaSource()) {
+            return true;
+        }
         GlowPublisher c = glowController;
         return c != null && c.hasController();
     }
@@ -361,6 +402,11 @@ public final class CastCoordinator {
     }
 
     public boolean togglePlayPause() {
+        if (dlnaSource()) {
+            DlnaBridge.togglePause();
+            pushDlnaProgress();
+            return true;
+        }
         GlowPublisher c = glowController;
         if (c == null || !c.togglePlayPause()) {
             return false;
@@ -372,6 +418,13 @@ public final class CastCoordinator {
     }
 
     public boolean playSource() {
+        if (dlnaSource()) {
+            if (!DlnaBridge.playing()) {
+                DlnaBridge.togglePause();
+            }
+            pushDlnaProgress();
+            return true;
+        }
         GlowPublisher c = glowController;
         if (c == null || !c.play()) {
             return false;
@@ -381,6 +434,13 @@ public final class CastCoordinator {
     }
 
     public boolean pauseSource() {
+        if (dlnaSource()) {
+            if (DlnaBridge.playing()) {
+                DlnaBridge.togglePause();
+            }
+            pushDlnaProgress();
+            return true;
+        }
         GlowPublisher c = glowController;
         if (c == null || !c.pause()) {
             return false;
@@ -390,6 +450,11 @@ public final class CastCoordinator {
     }
 
     public boolean seekSource(long positionMs) {
+        if (dlnaSource()) {
+            DlnaBridge.seek(positionMs);
+            pushDlnaProgress(positionMs);
+            return true;
+        }
         GlowPublisher c = glowController;
         if (c == null || !c.seekTo(positionMs)) {
             return false;
@@ -522,6 +587,14 @@ public final class CastCoordinator {
                       boolean rootAudio, boolean shizukuAudio, MediaProjection projection,
                       int latencyFrames, int channelLayout, int channelDelayMs,
                       boolean swapStereo) {
+        start(context, devices, internalAudio, rootAudio, shizukuAudio, projection,
+                latencyFrames, channelLayout, channelDelayMs, swapStereo, false);
+    }
+
+    public void start(Context context, List<DeviceScanner.Device> devices, boolean internalAudio,
+                      boolean rootAudio, boolean shizukuAudio, MediaProjection projection,
+                      int latencyFrames, int channelLayout, int channelDelayMs,
+                      boolean swapStereo, boolean dlnaAudio) {
         if (devices == null || devices.isEmpty()) {
             return;
         }
@@ -610,7 +683,8 @@ public final class CastCoordinator {
         }
         final long groupSsrc = ssrcValue;
         lastRequest = new StartRequest(appContext, targets, internalAudio, rootAudio,
-                shizukuAudio, projection, delayFrames, layout, channelDelay, swapStereo);
+                shizukuAudio, projection, delayFrames, layout, channelDelay, swapStereo,
+                dlnaAudio);
         suspended = false;
         publishedDevices = Collections.unmodifiableList(new ArrayList<>(targets));
         StringBuilder names = new StringBuilder();
@@ -623,7 +697,8 @@ public final class CastCoordinator {
         targetName = names.toString();
         Diag.log("cast", "开始连接 " + targetName + "，设备数=" + targets.size()
                 + "，协议=AirPlay 2，独立会话，源="
-                + (shizukuAudio ? "Shizuku/ADB"
+                + (dlnaAudio ? "DLNA"
+                        : shizukuAudio ? "Shizuku/ADB"
                         : rootAudio ? "Root"
                         : internalAudio ? "内部音频" : "麦克风")
                 + "，额外播放延迟=" + (delayFrames * 1000L / 44100L) + "ms"
@@ -647,7 +722,7 @@ public final class CastCoordinator {
                     }
                 }
                 AudioPipeline b = new AudioPipeline();
-                if (stereo || panorama || independentMulti) {
+                if (stereo || panorama || independentMulti || dlnaAudio) {
 
                     b.setChannelGuardEnabled(false);
                 }
@@ -693,10 +768,70 @@ public final class CastCoordinator {
                 }
                 rings = rs;
 
-                AudioSource cap = new AudioSource(appContext, b, internalAudio,
-                        projection, rootAudio, shizukuAudio);
-                cap.start();
-                capture = cap;
+                if (dlnaAudio && !DlnaBridge.isRunning()) {
+                    long deadline = android.os.SystemClock.elapsedRealtime() + 2000L;
+                    while (!DlnaBridge.isRunning()
+                            && android.os.SystemClock.elapsedRealtime() < deadline) {
+                        try {
+                            Thread.sleep(50L);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                }
+                if (dlnaAudio && DlnaBridge.isRunning()) {
+                    DlnaBridge.attach(b);
+                } else if (dlnaAudio) {
+                    DlnaRenderer renderer = new DlnaRenderer(appContext, b,
+                            new DlnaRenderer.Listener() {
+                                @Override
+                                public void onTransport(String state, String title,
+                                                        String artist, long durationMs) {
+                                    if (generation.get() != myGeneration) {
+                                        return;
+                                    }
+                                    if (DlnaPlayer.STATE_PLAYING.equals(state)) {
+                                        notifyState(true, "正在投送",
+                                                targetName + " · DLNA 推流"
+                                                        + (title == null || title.isEmpty()
+                                                        ? "" : " · " + title));
+                                    } else if (DlnaPlayer.STATE_PAUSED.equals(state)) {
+                                        notifyState(true, "已暂停",
+                                                targetName + (title == null || title.isEmpty()
+                                                        ? "" : " · " + title));
+                                    } else {
+                                        notifyState(true, "等待 DLNA 推流",
+                                                targetName + " · 在音乐 App 里选择「响投」投放");
+                                    }
+                                }
+
+                                @Override
+                                public void onError(String message) {
+                                    Diag.log("dlna", "播放错误: " + message);
+                                    notifyState(true, "DLNA 播放失败",
+                                            (message == null ? "无法播放该音频流" : message)
+                                                    + " · 可换一首或换一个音源");
+                                }
+
+                                @Override
+                                public int getVolume() {
+                                    return volumePercent;
+                                }
+
+                                @Override
+                                public void setVolume(int percent) {
+                                    CastCoordinator.this.setVolume(percent);
+                                }
+                            });
+                    renderer.start();
+                    dlnaRenderer = renderer;
+                } else {
+                    AudioSource cap = new AudioSource(appContext, b, internalAudio,
+                            projection, rootAudio, shizukuAudio);
+                    cap.start();
+                    capture = cap;
+                }
 
                 List<ReceiverSession> list = new ArrayList<>();
                 for (int i = 0; i < targets.size(); i++) {
@@ -712,7 +847,9 @@ public final class CastCoordinator {
                                                     : custom ? " · 自定义声道"
                                                     : independentMulti ? " · 独立投送 · 每台完整立体声"
                                                     : " · 独立投送")
-                                                    + " · 在任意 App 播放音乐即可");
+                                                    + (dlnaAudio
+                                                    ? " · 等待音乐 App 投送"
+                                                    : " · 在任意 App 播放音乐即可"));
                                 }
 
                                 @Override
@@ -873,8 +1010,10 @@ public final class CastCoordinator {
                     return;
                 }
 
-                for (AudioBuffer ring : rs) {
-                    ring.resetWithSilence(livePlaybackDelayFrames);
+                if (!dlnaAudio) {
+                    for (AudioBuffer ring : rs) {
+                        ring.resetWithSilence(livePlaybackDelayFrames);
+                    }
                 }
 
                 if (independentMulti) {
@@ -1044,7 +1183,7 @@ public final class CastCoordinator {
             start(request.context, request.devices, request.internalAudio,
                     request.rootAudio, request.shizukuAudio, request.projection,
                     request.latency, request.channelLayout, request.channelDelayMs,
-                    request.swapStereo);
+                    request.swapStereo, request.dlnaAudio);
             HomePodRouteProviderService.refresh(request.context);
         }, "cast-resume").start();
     }
@@ -1058,7 +1197,7 @@ public final class CastCoordinator {
         new Thread(() -> start(request.context, request.devices, request.internalAudio,
                 request.rootAudio, request.shizukuAudio, request.projection,
                 request.latency, request.channelLayout, request.channelDelayMs,
-                request.swapStereo), "cast-restart").start();
+                request.swapStereo, request.dlnaAudio), "cast-restart").start();
         return true;
     }
 
@@ -1088,13 +1227,22 @@ public final class CastCoordinator {
                 dacp.stop();
             }
         }
-        stopGlow();
+        if (!DlnaBridge.hasSource()) {
+            stopGlow();
+        }
         generation.incrementAndGet();
         active = false;
         smoothedLatencyMs = -1;
         CastTileService.refresh(appContext);
         focusedHost = null;
         publishedDevices = Collections.emptyList();
+
+        DlnaRenderer renderer = dlnaRenderer;
+        dlnaRenderer = null;
+        if (renderer != null) {
+            new Thread(renderer::stop, "dlna-stop").start();
+        }
+        DlnaBridge.detach();
 
         AudioSource cap = capture;
         capture = null;
@@ -1126,13 +1274,30 @@ public final class CastCoordinator {
         }
         rings = Collections.emptyList();
         syncCoordinator.reset();
-        metaReady = false;
-        lastMetaTitle = null;
-        lastMetaArtist = null;
-        lastMetaAlbum = null;
-        lastMetaArtwork = null;
-        lastMetaDurationMs = 0L;
-        lastMetaPositionMs = 0L;
+        if (!DlnaBridge.hasSource()) {
+            metaReady = false;
+            lastMetaTitle = null;
+            lastMetaArtist = null;
+            lastMetaAlbum = null;
+            lastMetaArtwork = null;
+            lastMetaDurationMs = 0L;
+            lastMetaPositionMs = 0L;
+        }
+    }
+
+    public void ensureMetadataMonitor(android.content.Context context) {
+        if (context != null) {
+            appContext = context.getApplicationContext();
+        }
+        if (DlnaBridge.hasSource() && glowController == null && appContext != null) {
+            startGlow();
+        }
+    }
+
+    public void stopMetadataMonitor() {
+        if (!active) {
+            stopGlow();
+        }
     }
 
     public void setGlowEnabled(boolean enabled) {
@@ -1206,8 +1371,11 @@ public final class CastCoordinator {
     private void onNowPlayingProgress(long positionMs, long durationMs) {
         lastMetaDurationMs = Math.max(0L, durationMs);
         lastMetaPositionMs = Math.max(0L, positionMs);
+        if (dlnaSource()) {
+            return;
+        }
         for (ReceiverSession s : sessions) {
-            s.setProgress(positionMs, durationMs);
+            s.setProgress(positionMs, durationMs, true);
         }
     }
 
@@ -1215,8 +1383,31 @@ public final class CastCoordinator {
         return glowEnabled ? artworkJpeg : null;
     }
 
+    public void pushDlnaProgress() {
+        pushDlnaProgress(-1L);
+    }
+
+    public void pushDlnaProgress(long overridePositionMs) {
+        if (!dlnaSource()) {
+            return;
+        }
+        long duration = metaDurationMs();
+        if (duration <= 0L) {
+            return;
+        }
+        long position = overridePositionMs >= 0L ? overridePositionMs : metaPositionMs();
+        boolean playing = DlnaBridge.playing();
+        for (ReceiverSession s : sessions) {
+            s.setProgress(position, duration, playing);
+        }
+    }
+
     private void pushMetadata(String title, String artist, String album, byte[] artworkJpeg,
                               long durationMs, long positionMs) {
+        if (dlnaSource()) {
+            durationMs = metaDurationMs();
+            positionMs = metaPositionMs();
+        }
         for (ReceiverSession s : sessions) {
             s.setMetadata(title, artist, album, artworkJpeg, durationMs, positionMs);
         }
@@ -1370,11 +1561,13 @@ public final class CastCoordinator {
         final int channelLayout;
         final int channelDelayMs;
         final boolean swapStereo;
+        final boolean dlnaAudio;
 
         StartRequest(Context context, List<DeviceScanner.Device> devices,
                      boolean internalAudio, boolean rootAudio, boolean shizukuAudio,
                      MediaProjection projection, int latency,
-                     int channelLayout, int channelDelayMs, boolean swapStereo) {
+                     int channelLayout, int channelDelayMs, boolean swapStereo,
+                     boolean dlnaAudio) {
             this.context = context;
             this.devices = Collections.unmodifiableList(new ArrayList<>(devices));
             this.internalAudio = internalAudio;
@@ -1385,6 +1578,7 @@ public final class CastCoordinator {
             this.channelLayout = channelLayout;
             this.channelDelayMs = channelDelayMs;
             this.swapStereo = swapStereo;
+            this.dlnaAudio = dlnaAudio;
         }
     }
 

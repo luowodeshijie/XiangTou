@@ -7,8 +7,8 @@ android {
         applicationId "com.shengqiong.glow.oss"
         minSdk 29
         targetSdk 36
-        versionCode 115
-        versionName "1.6.0"
+        versionCode 143
+        versionName "1.7.0"
     }
 
     buildTypes {

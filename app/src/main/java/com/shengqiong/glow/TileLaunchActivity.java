@@ -18,6 +18,7 @@ public final class TileLaunchActivity extends Activity {
 
     private List<DeviceScanner.Device> devices;
     private int sourceMode;
+    private boolean dlnaMode;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -30,8 +31,10 @@ public final class TileLaunchActivity extends Activity {
             return;
         }
         sourceMode = SourceMode.load(this);
+        dlnaMode = getSharedPreferences("shengqiong", MODE_PRIVATE)
+                .getBoolean("dlna_mode_enabled", false);
 
-        if (SourceMode.needsRecordPermission(sourceMode)
+        if (!dlnaMode && SourceMode.needsRecordPermission(sourceMode)
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
@@ -45,7 +48,7 @@ public final class TileLaunchActivity extends Activity {
             dismiss();
             return;
         }
-        if (sourceMode == SourceMode.INTERNAL) {
+        if (sourceMode == SourceMode.INTERNAL && !dlnaMode) {
             requestProjection();
             return;
         }

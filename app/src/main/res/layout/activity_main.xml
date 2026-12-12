@@ -339,6 +339,65 @@
                 android:contentDescription="播放源" />
 
             <LinearLayout
+                android:id="@+id/dlna_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_liquid_tile"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/noto_sans_sc_bold"
+                        android:text="DLNA 投送"
+                        android:textColor="@color/text"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/dlna_hint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:lineSpacingExtra="2dp"
+                        android:text="开启后可由音乐 App 直接投送到 HomePod，不占用麦克风，也不影响手机其他声音"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/dlna_disconnect"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:fontFamily="@font/noto_sans_sc_bold"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="4dp"
+                        android:paddingEnd="8dp"
+                        android:text="断开 DLNA 连接"
+                        android:textColor="#FF0A84FF"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <com.shengqiong.glow.glass.GlassSwitch
+                    android:id="@+id/switch_dlna"
+                    android:layout_width="59dp"
+                    android:layout_height="47dp"
+                    android:layout_marginStart="8dp" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/accessibility_block"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
