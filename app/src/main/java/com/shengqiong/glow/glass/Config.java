@@ -41,17 +41,6 @@ public class Config {
             return this;
         }
 
-        public Overrides noFilter() {
-            contrast(0f);
-            whitePoint(0f);
-            chromaMultiplier(1f);
-            blurRadius(0f);
-            refractionHeight(0f);
-            refractionOffset(0f);
-
-            return this;
-        }
-
         public Overrides cornerRadius(float v) {
             cornerRadius = v;
             return this;

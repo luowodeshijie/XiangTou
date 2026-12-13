@@ -41,6 +41,8 @@ class AirPlaySession(
     private val remoteCommandSink: RemoteCommandSink? = null,
 
     private val onLinkRtt: ((Long) -> Unit)? = null,
+
+    private val systemVolumeTarget: Boolean = false,
 ) {
 
     fun interface RemoteCommandSink {
@@ -225,6 +227,24 @@ class AirPlaySession(
     @Volatile
     private var lastSyncedVolumeDb: Float = Float.NaN
 
+    @Volatile
+    private var volumeSettlingUntilMs = 0L
+
+    @Volatile
+    private var receiverVolumeControlType = -1
+
+    @Volatile
+    private var mrpDeviceUid = ""
+
+    @Volatile
+    private var mrpVolumeAvailable = true
+
+    @Volatile
+    private var mrpVolumeCapability = 0
+
+    @Volatile
+    private var lastMrpVolumeProbeMs = 0L
+
     private val metadataDirty = AtomicBoolean(false)
 
     private val progressDirty = AtomicBoolean(false)
@@ -252,20 +272,17 @@ class AirPlaySession(
             val raw = resp.body
             if (raw.size >= 8 && raw.copyOfRange(0, 8).toString(Charsets.US_ASCII) == "bplist00") {
                 val dict = BplistReader.read(raw) as? BplistReader.Val.Dict
-                val v = dict?.map?.get("volume")
-                val db = when (v) {
-                    is BplistReader.Val.RealV -> v.d.toFloat()
-                    is BplistReader.Val.IntV -> v.v.toFloat()
-                    else -> null
-                }
+                val db = dict?.let { bplistVolumeDb(it) }
                 if (log) ProtocolLog.log("[$TAG] GET_PARAMETER volume (bplist) -> ${resp.status} ${db}dB")
                 return if (resp.status / 100 == 2) db else null
             }
             val body = raw.toString(Charsets.ISO_8859_1).trim()
             if (log) ProtocolLog.log("[$TAG] GET_PARAMETER volume -> ${resp.status} body=$body")
             if (resp.status / 100 == 2) {
-                Regex("(?i)volume\\s*:\\s*(-?[0-9.]+)")
+                val value = Regex(
+                    "(?i)(?:volume|initialVolume|currentVolume|mrVolume)\\s*:\\s*(-?[0-9.]+)")
                     .find(body)?.groupValues?.get(1)?.toFloatOrNull()
+                if (value != null && value > 0f && value <= 1f) -30f + value * 30f else value
             } else {
                 null
             }
@@ -276,7 +293,7 @@ class AirPlaySession(
     }
 
     private fun applyReceiverVolume(db: Float, source: String) {
-        if (!db.isFinite() || stopRequested) return
+        if (!db.isFinite() || stopRequested || volumeDirty.get()) return
         volumeDb = db
         if (lastSyncedVolumeDb.isNaN() || abs(db - lastSyncedVolumeDb) >= 0.05f) {
             lastSyncedVolumeDb = db
@@ -303,15 +320,41 @@ class AirPlaySession(
 
     private fun syncVolumeFromReceiver(log: Boolean = false) {
         if (volumeDirty.get() || stopRequested) return
-        val db = probeVolumeDb(log) ?: return
-        if (volumeDirty.get() || stopRequested) return
-        applyReceiverVolume(db, "poll")
+        if (System.currentTimeMillis() < volumeSettlingUntilMs) return
+        val db = probeVolumeDb(log)
+        if (db != null) {
+            if (volumeDirty.get() || stopRequested) return
+            applyReceiverVolume(db, "poll")
+            return
+        }
+        if (!systemVolumeTarget) return
+        val now = System.currentTimeMillis()
+        if (now - lastMrpVolumeProbeMs < 1000L) return
+        lastMrpVolumeProbeMs = now
+        try {
+            val resp = postMrp(MediaRemote.getVolume(mrpDeviceUid))
+            val update = MrpVolume.parseBody(resp.body)
+            if (update?.deviceUid?.isNotBlank() == true) {
+                mrpDeviceUid = update.deviceUid
+            }
+            val volume01 = update?.volume01
+            ProtocolLog.log(
+                "[$TAG] MRP get-volume -> ${resp.status} " +
+                    "value=${volume01 ?: "none"} uid=${mrpDeviceUid.ifBlank { "-" }}")
+            if (volume01 != null && volume01.isFinite()) {
+                if (volume01 >= 0f && volume01 <= 1f) {
+                    applyReceiverVolume(-30f + volume01 * 30f, "mrp-poll")
+                }
+            }
+        } catch (e: Exception) {
+            ProtocolLog.log("[$TAG] MRP get-volume failed: ${e.message}")
+        }
     }
 
     private fun flushVolumeNow(): Boolean {
         val db = volumeDb
-        volumeDirty.set(false)
-        return try {
+        var applied = false
+        try {
             val resp = rtsp(
                 "SET_PARAMETER", rtspUri,
                 "volume: ${"%.6f".format(java.util.Locale.US, db)}"
@@ -319,9 +362,30 @@ class AirPlaySession(
                 "text/parameters",
             )
             ProtocolLog.log("[$TAG] SET_PARAMETER volume $db -> ${resp.status}")
-            true
+            applied = resp.status / 100 == 2
         } catch (e: Exception) {
             ProtocolLog.log("[$TAG] SET_PARAMETER volume failed: ${e.message}")
+        }
+        if (systemVolumeTarget) {
+            if (sendMrpVolumeSet(db)) applied = true
+        }
+        if (applied) {
+            volumeDirty.set(false)
+            volumeSettlingUntilMs = System.currentTimeMillis() + 1500L
+        }
+        return applied
+    }
+
+    private fun sendMrpVolumeSet(db: Float): Boolean {
+        val volume01 = ((db + 30f) / 30f).coerceIn(0f, 1f)
+        return try {
+            val resp = postMrp(MediaRemote.setVolume(volume01, mrpDeviceUid))
+            ProtocolLog.log(
+                "[$TAG] MRP set-volume ${"%.3f".format(java.util.Locale.US, volume01)} " +
+                    "-> ${resp.status} uid=${mrpDeviceUid.ifBlank { "-" }}")
+            resp.status / 100 == 2
+        } catch (e: Exception) {
+            ProtocolLog.log("[$TAG] MRP set-volume failed: ${e.message}")
             false
         }
     }
@@ -573,15 +637,19 @@ class AirPlaySession(
     }
 
     private fun sendMrpVolume(nowMs: Long) {
-        if (mrpVolumeSent || nowMs < mrpVolumeRetryAt) return
-        val r = postMrp(MediaRemote.volumeControlAvailability())
-        ProtocolLog.log("[$TAG] MRP volume-availability -> ${r.status}")
-        if (r.status / 100 == 2) {
-            mrpVolumeSent = true
+        if (!mrpVolumeSent && nowMs >= mrpVolumeRetryAt) {
+            val r = postMrp(MediaRemote.volumeControlAvailability())
+            ProtocolLog.log("[$TAG] MRP volume-availability -> ${r.status}")
+            if (r.status / 100 == 2) {
+                mrpVolumeSent = true
+            } else {
+                mrpVolumeRetryAt = nowMs + 10_000L
+            }
+        }
+        if (!mrpVolumeSubscribed) {
             val c = postMrp(MediaRemote.clientUpdatesConfig())
             ProtocolLog.log("[$TAG] MRP volume-subscribe -> ${c.status}")
-        } else {
-            mrpVolumeRetryAt = nowMs + 10_000L
+            if (c.status / 100 == 2) mrpVolumeSubscribed = true
         }
     }
 
@@ -617,6 +685,7 @@ class AirPlaySession(
     private var mrpClientSent = false
     private var mrpSupportedSent = false
     private var mrpVolumeSent = false
+    private var mrpVolumeSubscribed = false
     private var mrpVolumeRetryAt = 0L
     private var mrpDeviceInfoRetryAt = 0L
     private var mrpClientRetryAt = 0L
@@ -748,18 +817,18 @@ class AirPlaySession(
                 val infoVal = BplistReader.read(info.body)
                 if (infoVal is BplistReader.Val.Dict) {
                     ProtocolLog.log("[$TAG] info keys: ${infoVal.map.keys.joinToString(",")}")
-                    val reported = infoVal.map["volume"]
-                    val db = when (reported) {
-                        is BplistReader.Val.RealV -> reported.d.toFloat()
-                        is BplistReader.Val.IntV -> reported.v.toFloat()
-                        else -> null
+                    val db = bplistVolumeDb(infoVal)
+                    val controlType = (infoVal.map["volumeControlType"]
+                        as? BplistReader.Val.IntV)?.v?.toInt()
+                    if (controlType != null) {
+                        receiverVolumeControlType = controlType
                     }
+                    ProtocolLog.log(
+                        "[$TAG] receiver info volume=${db ?: "unknown"}dB " +
+                            "controlType=${controlType ?: "unknown"} " +
+                            "model=${infoVal.str("model") ?: ""}")
                     if (db != null) {
-                        ProtocolLog.log("[$TAG] receiver reports volume ${db}dB")
-
-                        if (db <= 0f && db >= -144f) {
-                            infoVolumeDb = db
-                        }
+                        infoVolumeDb = db
                     }
                 }
             } catch (e: Exception) {
@@ -893,6 +962,12 @@ class AirPlaySession(
                 throw AudioProbeFailed("audio RECORD", "status ${recordResp.status}")
             }
 
+            if (systemVolumeTarget) {
+                val nowMs = System.currentTimeMillis()
+                sendMrpDeviceInfo(nowMs)
+                sendMrpVolume(nowMs)
+            }
+
             val probedDb = probeVolumeDb() ?: infoVolumeDb
             if (probedDb != null) {
                 if (!volumeExplicit) {
@@ -1006,6 +1081,20 @@ class AirPlaySession(
         }
     }
 
+    private fun bplistVolumeDb(root: BplistReader.Val.Dict): Float? {
+        for (key in listOf("volume", "initialVolume", "currentVolume", "mrVolume")) {
+            val v = when (val raw = root.map[key]) {
+                is BplistReader.Val.RealV -> raw.d.toFloat()
+                is BplistReader.Val.IntV -> raw.v.toFloat()
+                else -> null
+            } ?: continue
+            if (!v.isFinite()) continue
+            val db = if (v > 0f && v <= 1f) -30f + v * 30f else v
+            if (db <= 0f && db >= -144f) return db
+        }
+        return null
+    }
+
     private fun findBplistNumber(value: BplistReader.Val, key: String): Double? {
         when (value) {
             is BplistReader.Val.Dict -> {
@@ -1041,19 +1130,44 @@ class AirPlaySession(
         } else {
             null
         }
+        if (root != null) {
+            val mrp = MrpVolume.parseEnvelope(root)
+            if (mrp != null) {
+                if (!mrp.deviceUid.isNullOrBlank()) {
+                    mrpDeviceUid = mrp.deviceUid
+                }
+                if (mrp.available != null) {
+                    mrpVolumeAvailable = mrp.available
+                }
+                if (mrp.capability != null) {
+                    mrpVolumeCapability = mrp.capability
+                }
+                val volume01 = mrp.volume01
+                ProtocolLog.log(
+                    "[$TAG] MRP event volume=${volume01 ?: "none"} " +
+                        "available=${mrp.available ?: "-"} " +
+                        "capability=${mrp.capability ?: "-"} " +
+                        "uid=${mrpDeviceUid.ifBlank { "-" }}")
+                if (volume01 != null && volume01.isFinite()) {
+                    if (volume01 >= 0f && volume01 <= 1f) {
+                        applyReceiverVolume(-30f + volume01 * 30f, "mrp-event")
+                    } else {
+                        applyReceiverVolume(volume01, "mrp-event")
+                    }
+                }
+            }
+        }
         if (isSetParameter) {
             val textDb = if (!isBplist) {
-                Regex("(?i)volume\\s*:\\s*(-?[0-9.]+)")
+                val value = Regex(
+                    "(?i)(?:volume|initialVolume|currentVolume|mrVolume)\\s*:\\s*(-?[0-9.]+)")
                     .find(body.toString(Charsets.ISO_8859_1))
                     ?.groupValues?.get(1)?.toFloatOrNull()
+                if (value != null && value > 0f && value <= 1f) -30f + value * 30f else value
             } else {
                 null
             }
-            val plistDb = root?.let {
-                findBplistNumber(it, "volume")
-                    ?: findBplistNumber(it, "mrVolume")
-                    ?: findBplistNumber(it, "kMRMediaRemoteOptionVolume")
-            }?.toFloat()
+            val plistDb = root?.let { bplistVolumeDb(it) }?.toFloat()
             val db = textDb ?: plistDb
             if (db != null && db.isFinite()) {
                 applyReceiverVolume(db, "event")
@@ -1345,12 +1459,18 @@ class AirPlaySession(
 
             streamReady = true
             val initialDb = volumeDb
-            val shouldSetInitialVolume = volumeDirty.getAndSet(false)
+            val shouldSetInitialVolume = volumeDirty.get()
             if (shouldSetInitialVolume) {
                 val vol = rtsp("SET_PARAMETER", rtspUri,
                     "volume: ${"%.6f".format(java.util.Locale.US, initialDb)}"
                         .toByteArray(Charsets.US_ASCII), "text/parameters")
                 ProtocolLog.log("[$TAG] SET_PARAMETER volume $initialDb -> ${vol.status}")
+                var applied = vol.status / 100 == 2
+                if (systemVolumeTarget && sendMrpVolumeSet(initialDb)) applied = true
+                if (applied) {
+                    volumeDirty.set(false)
+                    volumeSettlingUntilMs = System.currentTimeMillis() + 1500L
+                }
             } else {
                 ProtocolLog.log("[$TAG] volume: no explicit level, keep receiver current volume")
             }

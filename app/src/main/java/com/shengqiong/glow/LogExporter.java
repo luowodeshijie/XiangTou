@@ -1,7 +1,6 @@
 package com.shengqiong.glow;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -94,11 +93,4 @@ public final class LogExporter {
         out.closeEntry();
     }
 
-    public static long sizeOf(File file) {
-        try (FileInputStream in = new FileInputStream(file)) {
-            return in.getChannel().size();
-        } catch (Throwable ignored) {
-            return file.length();
-        }
-    }
 }

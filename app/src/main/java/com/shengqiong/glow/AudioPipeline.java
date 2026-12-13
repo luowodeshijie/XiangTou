@@ -31,12 +31,7 @@ public final class AudioPipeline implements PcmSink {
         }
     }
 
-    public interface Tap {
-        void onPcm(short[] data, int samples);
-    }
-
     private final List<Sink> sinks = new CopyOnWriteArrayList<>();
-    private volatile Tap tap;
 
     private long leftQuietSince;
     private long rightQuietSince;
@@ -53,16 +48,6 @@ public final class AudioPipeline implements PcmSink {
     private volatile float audioBass;
     private volatile float audioTreble;
     private float bassState;
-
-    public void setTap(Tap tap) {
-        this.tap = tap;
-    }
-
-    public void clearTap(Tap tap) {
-        if (this.tap == tap) {
-            this.tap = null;
-        }
-    }
 
     public AudioBuffer addSink(int capacitySamples, int mode) {
         AudioBuffer ring = new AudioBuffer(capacitySamples);
@@ -129,14 +114,6 @@ public final class AudioPipeline implements PcmSink {
             return;
         }
         updateLevels(src, samples);
-        Tap t = tap;
-        if (t != null) {
-            try {
-                t.onPcm(src, samples);
-            } catch (Throwable ignored) {
-            }
-        }
-
         if (channelGuardEnabled) {
             updateChannelGuard(src, samples);
         }

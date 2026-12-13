@@ -1,6 +1,7 @@
 package com.shengqiong.glow;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.media.projection.MediaProjection;
 import android.media.session.PlaybackState;
 import android.os.SystemClock;
@@ -23,7 +24,11 @@ public final class CastCoordinator {
     public static final int VOLUME_LINK_SYNC = 0;
     public static final int VOLUME_LINK_OFFSET = 1;
     public static final int VOLUME_LINK_RATIO = 2;
+    public static final int VOLUME_LINK_INDEPENDENT = 3;
     public static final String PREF_VOLUME_LINK_MODE = "volume_link_mode";
+    public static final String PREF_VOLUME_MEMORY = "volume_memory_enabled";
+    private static final String PREF_VOLUME_MEMORY_MASTER = "volume_memory_master";
+    private static final String PREF_VOLUME_MEMORY_PREFIX = "volume_memory_";
     public static final String PREF_AUTO_SYNC_COMPENSATION = "auto_sync_compensation";
     public static final String PREF_REDUNDANT_PACKETS = "redundant_packets";
     public static final String PREF_WEAK_NETWORK = "weak_network_mode";
@@ -53,6 +58,9 @@ public final class CastCoordinator {
         default void onPairingBackoff(List<DeviceScanner.Device> devices,
                                       String deviceName, int retryAfterSeconds) {
         }
+
+        default void onPinCodeRequired(String deviceName, String host) {
+        }
     }
 
     private static final CastCoordinator INSTANCE = new CastCoordinator();
@@ -70,6 +78,17 @@ public final class CastCoordinator {
     private volatile AudioPipeline bus;
     private volatile AudioSource capture;
     private volatile DlnaRenderer dlnaRenderer;
+
+    public boolean supplyPin(String host, String pin) {
+        boolean delivered = false;
+        for (ReceiverSession session : sessions) {
+            if (session != null && session.device.host.equals(host)) {
+                session.supplyPin(pin);
+                delivered = true;
+            }
+        }
+        return delivered;
+    }
 
     String dlnaInfo() {
         DlnaRenderer renderer = dlnaRenderer;
@@ -132,10 +151,6 @@ public final class CastCoordinator {
 
     public boolean isStarting() {
         return starting.get();
-    }
-
-    public boolean isAutoSyncCompensationEnabled() {
-        return syncCoordinator.isEnabled();
     }
 
     public void setAutoSyncCompensationEnabled(boolean enabled) {
@@ -291,10 +306,6 @@ public final class CastCoordinator {
         } else if (!weakNetworkMode && !nativeMode) {
             setCastMode(CAST_MODE_NATIVE);
         }
-    }
-
-    public boolean isNativeMode() {
-        return nativeMode;
     }
 
     public void setCastMode(int mode) {
@@ -540,17 +551,6 @@ public final class CastCoordinator {
         return active && b != null ? b.treble() : 0f;
     }
 
-    public int bufferedMillis() {
-        int min = Integer.MAX_VALUE;
-        for (AudioBuffer ring : rings) {
-            min = Math.min(min, ring.bufferedFrames());
-        }
-        if (min == Integer.MAX_VALUE) {
-            return 0;
-        }
-        return min * 1000 / 44100;
-    }
-
     public void start(Context context, DeviceScanner.Device device, boolean internalAudio,
                       MediaProjection projection, int latencyFrames) {
         start(context, Collections.singletonList(device), internalAudio, projection,
@@ -671,6 +671,7 @@ public final class CastCoordinator {
         final boolean independentMulti = (layout == ChannelLayout.MULTI
                 || layout == ChannelLayout.CUSTOM) && devices.size() > 1;
         final List<DeviceScanner.Device> targets = new ArrayList<>(devices);
+        applyVolumeMemory(targets);
         channelDelayActive = targets.size() > 1;
         final String groupUuid = !independentMulti
                 ? UUID.randomUUID().toString().toUpperCase(Locale.ROOT) : "";
@@ -695,6 +696,7 @@ public final class CastCoordinator {
             names.append(d.name);
         }
         targetName = names.toString();
+        CastingService.refreshVolumeNotification();
         Diag.log("cast", "开始连接 " + targetName + "，设备数=" + targets.size()
                 + "，协议=AirPlay 2，独立会话，源="
                 + (dlnaAudio ? "DLNA"
@@ -860,12 +862,14 @@ public final class CastCoordinator {
 
                                 @Override
                                 public void onVolume(ReceiverSession s, int percent) {
-                                    if (s.isMuted()) {
+                                    if (s.isMuted() || generation.get() != myGeneration) {
                                         return;
                                     }
                                     deviceVolumes.put(s.device.host, percent);
+                                    saveVolumeMemory();
 
-                                    int master = volumeLinkMode == VOLUME_LINK_SYNC
+                                    int master = (volumeLinkMode == VOLUME_LINK_SYNC
+                                            || sessions.size() == 1)
                                             ? reportedMasterVolume() : volumePercent;
                                     volumePercent = master;
                                     CastingService.refreshVolumeNotification();
@@ -895,6 +899,16 @@ public final class CastCoordinator {
                                         cb.onPasswordRequired(targets, s.device.name,
                                                 s.device.host, wrongPassword,
                                                 pairingRejected);
+                                    }
+                                }
+
+                                @Override
+                                public void onPinCodeRequired(ReceiverSession s,
+                                                              String deviceName,
+                                                              String host) {
+                                    Callback cb = callback;
+                                    if (cb != null) {
+                                        cb.onPinCodeRequired(deviceName, host);
                                     }
                                 }
 
@@ -987,7 +1001,7 @@ public final class CastCoordinator {
                 }
                 for (Thread t : preps) {
                     try {
-                        t.join(20000);
+                        t.join(120000);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
@@ -1186,6 +1200,22 @@ public final class CastCoordinator {
                     request.swapStereo, request.dlnaAudio);
             HomePodRouteProviderService.refresh(request.context);
         }, "cast-resume").start();
+    }
+
+    public boolean updateDevices(List<DeviceScanner.Device> devices, int channelLayout,
+                                 int channelDelayMs, boolean swapStereo) {
+        StartRequest request = lastRequest;
+        if (request == null || devices == null || devices.isEmpty()
+                || !active || starting.get()) {
+            return false;
+        }
+        final List<DeviceScanner.Device> targets = new ArrayList<>(devices);
+        Diag.log("cast", "投送中更新设备: " + namesOf(targets));
+        new Thread(() -> start(request.context, targets, request.internalAudio,
+                request.rootAudio, request.shizukuAudio, request.projection,
+                request.latency, channelLayout, channelDelayMs, swapStereo,
+                request.dlnaAudio), "cast-device-update").start();
+        return true;
     }
 
     public boolean restartNow() {
@@ -1413,6 +1443,68 @@ public final class CastCoordinator {
         }
     }
 
+    private void applyVolumeMemory(List<DeviceScanner.Device> targets) {
+        deviceVolumes.clear();
+        volumeOffsets.clear();
+        volumeRatios.clear();
+        Context context = appContext;
+        if (context == null || targets == null) {
+            return;
+        }
+        SharedPreferences preferences = context.getSharedPreferences("shengqiong",
+                Context.MODE_PRIVATE);
+        if (!preferences.getBoolean(PREF_VOLUME_MEMORY, false)) {
+            return;
+        }
+        int master = preferences.getInt(PREF_VOLUME_MEMORY_MASTER, -1);
+        if (master >= 0) {
+            volumePercent = Math.max(0, Math.min(100, master));
+        }
+        for (DeviceScanner.Device device : targets) {
+            int stored = preferences.getInt(PREF_VOLUME_MEMORY_PREFIX + device.host, -1);
+            if (stored < 0 && device.name != null) {
+                stored = preferences.getInt(PREF_VOLUME_MEMORY_PREFIX + "name:" + device.name, -1);
+            }
+            int value = stored >= 0 ? Math.max(0, Math.min(100, stored)) : volumePercent;
+            deviceVolumes.put(device.host, value);
+            if (volumeLinkMode == VOLUME_LINK_OFFSET) {
+                volumeOffsets.put(device.host, value - volumePercent);
+            } else if (volumeLinkMode == VOLUME_LINK_RATIO) {
+                volumeRatios.put(device.host,
+                        volumePercent <= 0 ? 1f : value / (float) volumePercent);
+            }
+        }
+        Diag.log("audio", "已恢复音量记忆: " + volumePercent + "%");
+    }
+
+    public void saveVolumeMemory() {
+        Context context = appContext;
+        if (context == null) {
+            return;
+        }
+        SharedPreferences preferences = context.getSharedPreferences("shengqiong",
+                Context.MODE_PRIVATE);
+        if (!preferences.getBoolean(PREF_VOLUME_MEMORY, false)) {
+            return;
+        }
+        SharedPreferences.Editor editor = preferences.edit()
+                .putInt(PREF_VOLUME_MEMORY_MASTER, volumePercent);
+        for (Map.Entry<String, Integer> entry : deviceVolumes.entrySet()) {
+            String host = entry.getKey();
+            Integer value = entry.getValue();
+            if (host != null && value != null) {
+                editor.putInt(PREF_VOLUME_MEMORY_PREFIX + host, value);
+            }
+        }
+        for (ReceiverSession session : sessions) {
+            Integer value = deviceVolumes.get(session.device.host);
+            if (value != null && session.device.name != null) {
+                editor.putInt(PREF_VOLUME_MEMORY_PREFIX + "name:" + session.device.name, value);
+            }
+        }
+        editor.apply();
+    }
+
     public void setInitialVolume(int percent) {
         initialVolume = percent;
 
@@ -1423,13 +1515,53 @@ public final class CastCoordinator {
 
     public void setVolume(int percent) {
         int clamped = Math.max(0, Math.min(100, percent));
+        int previous = volumePercent;
         volumePercent = clamped;
+        if (volumeLinkMode == VOLUME_LINK_INDEPENDENT && sessions.size() > 1) {
+            shiftDeviceVolumes(previous, clamped - previous);
+        } else {
+            for (ReceiverSession s : sessions) {
+                int value = linkedVolume(s.device.host, clamped);
+                deviceVolumes.put(s.device.host, value);
+                s.setVolumePercent(value);
+            }
+        }
+        saveVolumeMemory();
+        CastingService.refreshVolumeNotification();
+    }
+
+    private void shiftDeviceVolumes(int previousMaster, int delta) {
+        if (delta == 0) {
+            return;
+        }
         for (ReceiverSession s : sessions) {
-            int value = linkedVolume(s.device.host, clamped);
+            int current = deviceVolumes.getOrDefault(s.device.host, previousMaster);
+            int value = Math.max(0, Math.min(100, current + delta));
             deviceVolumes.put(s.device.host, value);
+            if (volumeLinkMode == VOLUME_LINK_OFFSET) {
+                volumeOffsets.put(s.device.host, value - volumePercent);
+            } else if (volumeLinkMode == VOLUME_LINK_RATIO) {
+                volumeRatios.put(s.device.host,
+                        volumePercent <= 0 ? 1f : value / (float) volumePercent);
+            }
             s.setVolumePercent(value);
         }
+    }
+
+    public void setAllVolumes(int percent) {
+        int clamped = Math.max(0, Math.min(100, percent));
+        volumePercent = clamped;
+        volumeOffsets.clear();
+        volumeRatios.clear();
+        for (ReceiverSession s : sessions) {
+            deviceVolumes.put(s.device.host, clamped);
+            volumeOffsets.put(s.device.host, 0);
+            volumeRatios.put(s.device.host, 1f);
+            s.setVolumePercent(clamped);
+        }
+        saveVolumeMemory();
         CastingService.refreshVolumeNotification();
+        Diag.log("audio", "通知中心全部设备音量: " + clamped + "%");
     }
 
     public void setDeviceVolume(String host, int percent) {
@@ -1448,6 +1580,27 @@ public final class CastCoordinator {
                 s.setVolumePercent(clamped);
             }
         }
+        saveVolumeMemory();
+        CastingService.refreshVolumeNotification();
+    }
+
+    public void adjustMasterVolumeFixed(int delta) {
+        int step = Math.max(-100, Math.min(100, delta));
+        if (step == 0) {
+            return;
+        }
+        int old = volumePercent;
+        int next = Math.max(0, Math.min(100, old + step));
+        int applied = next - old;
+        if (applied == 0) {
+            CastingService.refreshVolumeNotification();
+            return;
+        }
+        volumePercent = next;
+        shiftDeviceVolumes(old, applied);
+        saveVolumeMemory();
+        CastingService.refreshVolumeNotification();
+        Diag.log("audio", "通知中心主音量固定差值: " + applied + "%");
     }
 
     public int volumeLinkMode() {
@@ -1455,7 +1608,7 @@ public final class CastCoordinator {
     }
 
     public void setVolumeLinkMode(int mode) {
-        int next = Math.max(VOLUME_LINK_SYNC, Math.min(VOLUME_LINK_RATIO, mode));
+        int next = Math.max(VOLUME_LINK_SYNC, Math.min(VOLUME_LINK_INDEPENDENT, mode));
         volumeOffsets.clear();
         volumeRatios.clear();
         for (ReceiverSession s : sessions) {
@@ -1484,10 +1637,19 @@ public final class CastCoordinator {
         if (mode == VOLUME_LINK_RATIO) {
             return "按比例";
         }
+        if (mode == VOLUME_LINK_INDEPENDENT) {
+            return "单独调整";
+        }
         return "同步";
     }
 
     private int linkedVolume(String host, int master) {
+        if (volumeLinkMode == VOLUME_LINK_INDEPENDENT) {
+            if (sessions.size() <= 1) {
+                return master;
+            }
+            return deviceVolumes.getOrDefault(host, master);
+        }
         if (volumeLinkMode == VOLUME_LINK_OFFSET) {
             return Math.max(0, Math.min(100,
                     master + volumeOffsets.getOrDefault(host, 0)));
@@ -1502,6 +1664,36 @@ public final class CastCoordinator {
     public int deviceVolumePercent(String host) {
         Integer value = host == null ? null : deviceVolumes.get(host);
         return value != null ? value : volumePercent;
+    }
+
+    public int rememberedMasterVolume(Context context) {
+        if (context == null) {
+            return -1;
+        }
+        SharedPreferences preferences = context.getSharedPreferences("shengqiong",
+                Context.MODE_PRIVATE);
+        if (!preferences.getBoolean(PREF_VOLUME_MEMORY, false)) {
+            return -1;
+        }
+        int value = preferences.getInt(PREF_VOLUME_MEMORY_MASTER, -1);
+        return value >= 0 ? Math.max(0, Math.min(100, value)) : -1;
+    }
+
+    public int rememberedDeviceVolume(Context context, String host, String name) {
+        if (context == null) {
+            return -1;
+        }
+        SharedPreferences preferences = context.getSharedPreferences("shengqiong",
+                Context.MODE_PRIVATE);
+        if (!preferences.getBoolean(PREF_VOLUME_MEMORY, false)) {
+            return -1;
+        }
+        int value = host == null ? -1
+                : preferences.getInt(PREF_VOLUME_MEMORY_PREFIX + host, -1);
+        if (value < 0 && name != null) {
+            value = preferences.getInt(PREF_VOLUME_MEMORY_PREFIX + "name:" + name, -1);
+        }
+        return value >= 0 ? Math.max(0, Math.min(100, value)) : -1;
     }
 
     public int volumePercent() {

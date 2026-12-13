@@ -41,6 +41,14 @@ object AirPlayPairing {
         port: Int,
         readTimeoutMs: Int,
         password: String,
+    ): Established = connect(host, port, readTimeoutMs, password, 4)
+
+    fun connect(
+        host: String,
+        port: Int,
+        readTimeoutMs: Int,
+        password: String,
+        hkp: Int,
     ): Established {
         ProtocolLog.log("[$TAG] step 1: TCP connect $host:$port")
         val socket = Socket()
@@ -64,7 +72,7 @@ object AirPlayPairing {
             )
             var resp = postPairSetup(host, input, output,
                 m1Body(transient = true), "M1",
-                password = password)
+                hkp = hkp, password = password)
             if (resp.status == 470) {
 
                 throw PinRequired("step 2 (M1)", "receiver requires PIN pairing (HTTP 470)")
@@ -74,7 +82,7 @@ object AirPlayPairing {
                 ProtocolLog.log("[$TAG] M1 rejected — retrying M1 once")
                 resp = postPairSetup(host, input, output,
                     m1Body(transient = true), "M1-retry",
-                    password = password)
+                    hkp = hkp, password = password)
                 if (resp.status == 470) {
                     throw PinRequired("step 2 (M1)", "receiver requires PIN pairing (HTTP 470)")
                 }
@@ -115,7 +123,7 @@ object AirPlayPairing {
                 ),
             )
             resp = postPairSetup(host, input, output, m3, "M3",
-                password = password)
+                hkp = hkp, password = password)
             entries = handlePairResponse(resp, "M3")
                 ?: throw PairingFailed("step 3 (M3)", "rejected (see log)")
             val serverProof = Tlv8.first(entries, Tlv8.PROOF)
@@ -207,6 +215,35 @@ object AirPlayPairing {
         return established
     }
 
+
+    fun connectWithPin(
+        host: String,
+        port: Int,
+        readTimeoutMs: Int,
+        pinProvider: () -> String?,
+    ): Established {
+        val cached = passwordCredentials[host]
+        if (cached != null) {
+            try {
+                ProtocolLog.log("[$TAG] 尝试复用已配对的 HAP 凭据 $host:$port")
+                return connectVerified(
+                    host, port, cached,
+                    HapSession.ControllerIdentity(cached.controllerSeed, cached.controllerId),
+                )
+            } catch (e: Exception) {
+                ProtocolLog.log("[$TAG] 复用配对失败，重新配对: ${e.message}")
+                passwordCredentials.remove(host)
+            }
+        }
+        val seed = ByteArray(32)
+        SecureRandom().nextBytes(seed)
+        val identity = HapSession.ControllerIdentity(seed, UUID.randomUUID().toString())
+        ProtocolLog.log("[$TAG] PIN 配对链路（Apple TV / Mac）")
+        val creds = pairSetupWithPin(host, port, identity, "", pinProvider)
+        val established = connectVerified(host, port, creds, identity)
+        passwordCredentials[host] = creds
+        return established
+    }
 
     fun credentialsFor(host: String): String? =
         passwordCredentials[host]?.toStoredString()
@@ -306,6 +343,12 @@ object AirPlayPairing {
         val input = socket.getInputStream()
         val output = socket.getOutputStream()
         try {
+            ProtocolLog.log("[$TAG] PIN pair-setup: POST /pair-pin-start")
+            val pinStart = postRaw(
+                host, input, output, "POST /pair-pin-start HTTP/1.1",
+                ByteArray(0), hkp = 3,
+            )
+            ProtocolLog.log("[$TAG] pair-pin-start -> ${pinStart.statusLine}")
             ProtocolLog.log("[$TAG] PIN pair-setup: POST /pair-setup M1 (Apple HKP 3, no transient flag)")
             val m1 = Tlv8.encode(
                 listOf(

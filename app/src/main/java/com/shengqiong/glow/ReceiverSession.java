@@ -35,6 +35,9 @@ final class ReceiverSession {
 
         default void onPairingBackoff(ReceiverSession session, int retryAfterSeconds) {
         }
+
+        default void onPinCodeRequired(ReceiverSession session, String deviceName, String host) {
+        }
     }
 
     private static final int SAMPLE_RATE = 44100;
@@ -74,6 +77,8 @@ final class ReceiverSession {
     private volatile boolean ultraMode;
     private volatile boolean ultraMultiDevice;
     private volatile String password = "";
+    private final Object pinLock = new Object();
+    private String pendingPin;
     private volatile boolean effectiveRequiresPassword;
     private volatile long syncOffsetMs;
     private Thread thread;
@@ -120,6 +125,20 @@ final class ReceiverSession {
             }
         }
 
+        if (device.isAppleTVReceiver()) {
+            Diag.log("ap2", device.name + " 使用 Apple TV 屏幕验证码配对链路");
+            AirPlayPairing.Established est = AirPlayPairing.INSTANCE.connectWithPin(
+                    device.host, device.port, 12000, this::awaitPinCode);
+            String creds = AirPlayPairing.INSTANCE.credentialsFor(device.host);
+            if (creds != null && !creds.isEmpty()) {
+                AirPlayPairingStore.saveCredentials(
+                        appContext, device.host, identity, creds);
+                AirPlayPairingStore.clearBlocked(appContext, device.host, identity);
+                Diag.log("ap2", device.name + " PIN 配对凭据已保存，下次连接直接 pair-verify");
+            }
+            return est;
+        }
+
         if (effectiveRequiresPassword && password.isEmpty()) {
             throw new AirPlayPairing.PasswordRequired("connect",
                     "receiver requires a password but none is saved");
@@ -143,8 +162,64 @@ final class ReceiverSession {
             return est;
         }
 
+        if (device.isMacReceiver()) {
+            try {
+                Diag.log("ap2", device.name + " 先尝试无需验证码的临时配对");
+                return AirPlayPairing.INSTANCE.connect(
+                        device.host, device.port, 12000, "");
+            } catch (Exception first) {
+                if (first instanceof AirPlayPairing.PasswordRequired) {
+                    throw first;
+                }
+                if (!(first instanceof AirPlayPairing.PairingFailed)) {
+                    throw first;
+                }
+                Diag.log("ap2", device.name + " 临时配对未通过，切换 Mac 屏幕验证码链路: "
+                        + first.getMessage());
+            }
+            AirPlayPairing.Established est = AirPlayPairing.INSTANCE.connectWithPin(
+                    device.host, device.port, 12000, this::awaitPinCode);
+            String creds = AirPlayPairing.INSTANCE.credentialsFor(device.host);
+            if (creds != null && !creds.isEmpty()) {
+                AirPlayPairingStore.saveCredentials(
+                        appContext, device.host, identity, creds);
+                AirPlayPairingStore.clearBlocked(appContext, device.host, identity);
+                Diag.log("ap2", device.name + " Mac PIN 配对凭据已保存");
+            }
+            return est;
+        }
+
         Diag.log("ap2", device.name + " 使用临时配对 3939");
         return AirPlayPairing.INSTANCE.connect(device.host, device.port, 12000, "");
+    }
+
+    void supplyPin(String pin) {
+        synchronized (pinLock) {
+            pendingPin = pin == null ? "" : pin;
+            pinLock.notifyAll();
+        }
+    }
+
+    private String awaitPinCode() {
+        if (stopped) {
+            return null;
+        }
+        listener.onPinCodeRequired(this, device.name, device.host);
+        long deadline = System.currentTimeMillis() + 90000L;
+        synchronized (pinLock) {
+            while (pendingPin == null && !stopped
+                    && System.currentTimeMillis() < deadline) {
+                try {
+                    pinLock.wait(500L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+            String pin = pendingPin;
+            pendingPin = null;
+            return pin;
+        }
     }
 
     void prepare() {
@@ -218,6 +293,10 @@ final class ReceiverSession {
                 AirPlayPairingStore.clearCredentials(appContext, device.host,
                         device.passwordIdentity());
                 Diag.log("ap2", device.name + " 配对 PIN/密码被拒绝: " + e.getMessage());
+                if (device.isAppleTVReceiver() || device.isMacReceiver()) {
+                    listener.onError(this, "验证码不正确，请重新点开始投送后再试");
+                    return;
+                }
                 listener.onPasswordRequired(this, true, true);
                 listener.onError(this, "配对失败，请重新输入密码");
                 return;
@@ -239,7 +318,9 @@ final class ReceiverSession {
                 AirPlayPairingStore.clearCredentials(appContext, device.host,
                         device.passwordIdentity());
                 Diag.log("ap2", device.name + " 要求 PIN 配对: " + e.getMessage());
-                listener.onError(this, "HomePod 要求 PIN 配对：请先在 iPhone「家庭」App 里"
+                listener.onError(this, (device.isAppleTVReceiver() || device.isMacReceiver())
+                        ? "设备要求屏幕验证码，请确认已在弹窗中输入后重试"
+                        : "HomePod 要求 PIN 配对：请先在 iPhone「家庭」App 里"
                         + "把「扬声器访问」设为「同一网络」或「所有人」，再重试");
                 return;
             }
@@ -249,6 +330,7 @@ final class ReceiverSession {
             }
             Diag.log("ap2", device.name + " 配对失败: " + msg);
             if (e instanceof AirPlayPairing.PairingFailed
+                    && !device.isAppleTVReceiver() && !device.isMacReceiver()
                     && (msg.contains("authentication")
                     || msg.contains("rejected")
                     || msg.contains("HTTP 401")
@@ -429,7 +511,8 @@ final class ReceiverSession {
                     rttMs -> {
                         listener.onLinkRtt(ReceiverSession.this, rttMs);
                         return Unit.INSTANCE;
-                    });
+                    },
+                    device.isAppleTVReceiver() || device.isMacReceiver());
             s.setAlacCompressionEnabled(alacCompressionEnabled);
             s.setPassword(password);
             s.setNativeModeEnabled(nativeMode);

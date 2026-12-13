@@ -1,0 +1,84 @@
+XiangTou Privacy Policy
+
+Version: {{VERSION}}
+
+1. Scope
+
+This policy applies to the XiangTou Android app. XiangTou is a local-network audio casting tool. It does not provide online music, video, or account services.
+
+2. Information we process
+
+1) Local device discovery
+When you scan or rescan for devices, the app reads Wi-Fi status and receives local device names, IP addresses, ports, models, and protocol capabilities. This information is used only to discover, display, and connect the audio devices you select.
+
+2) Audio playback
+When you select Internal audio, Microphone, Shizuku, or Root and start casting, the app captures the corresponding audio and sends it only to your selected devices on the local network. Audio is not stored or uploaded to any server.
+
+3) Sound Glow and playback information
+When you use casting or Now Playing and grant notification access, the app reads the current player's title, artist, artwork, and playback state through Android media sessions. This is used locally for Now Playing and Sound Glow, and to send the current title and artist to HomePod. When Sound Glow is off, the app still sends title and artist but not artwork. The app does not read chats, messages, or other notification content.
+
+4) DLNA casting
+When DLNA casting is on, the app advertises a DLNA receiver named “XiangTou (HomePod)” on the local network and opens a local HTTP port for audio streams sent by a music app you choose. Audio stays on the local network, is decoded by the app, and is forwarded to the HomePod you select. The phone itself does not play the audio, and the stream is not stored or uploaded. Advertising and the port stop when you turn the switch off or disconnect.
+
+5) Runtime logs
+Runtime logs are off by default. When enabled, the app records connection, protocol, and error information locally, which may include device names, IP addresses, and error descriptions. Logs stay on the device and can be viewed, exported as a ZIP, or cleared in the app. You choose where to share an export; the app does not upload it automatically.
+
+6) Update checks
+When you tap Check for updates, the app requests public release information from GitHub. The request sends your IP address and current app version to GitHub so it can determine whether a new version exists. It does not send an account, device identifier, audio, or playback content. A failed check does not affect casting.
+
+7) Information we do not collect
+XiangTou does not collect accounts, contacts, call logs, messages, precise location, photos, IMEI, OAID, or advertising identifiers. It does not include advertising, analytics, push, or crash-reporting SDKs and does not build user profiles.
+
+3. System permissions
+
+Permissions are requested only when the corresponding feature is used:
+
+Microphone: capture microphone audio or internal system audio for casting.
+Wi-Fi and network state: discover local audio devices and maintain connections.
+Notifications: show the foreground casting notification and status.
+Notification access: read current media-session playback information for Sound Glow and artwork.
+Screen recording / MediaProjection: capture internal audio after Android authorization; screen images are not stored or uploaded.
+Accessibility service: used only when you enable “Enable accessibility” and use Internal audio, to switch the system cast range to “Entire screen” and tap the confirm button; the app does not read, store, or upload screen images, input, or other interface text.
+Shizuku: after you install and authorize Shizuku, capture system playback mix through its ADB shell identity; the app does not read screen images.
+Foreground service: continue casting while the app is in the background; when Background keep-alive is on, a low-priority silent notification is shown.
+Battery optimization whitelist: after you open the system page and confirm, add XiangTou to the whitelist to reduce the chance of background restrictions.
+Local network advertising and port: used only when DLNA casting is on, to advertise the receiver on the local network and receive audio from a music app; no external server is contacted.
+Wake locks and vibration: maintain playback connections and provide feedback.
+
+You can revoke these permissions in Android settings at any time. Revoking a permission may disable the corresponding feature but does not affect other features.
+
+4. Third-party sharing and components
+
+Except for update checks that request public release information from GitHub, XiangTou does not share personal information with third-party servers. During DLNA casting, audio is sent directly from the music app you choose to XiangTou on the local network, without passing through a XiangTou server. Audio is sent only to local audio devices you select. Update requests contain only an IP address and app version, not an account, device identifier, audio, or playback content.
+
+The app does not include advertising, analytics, push, or crash-reporting SDKs. Open-source components and their licenses are listed under Settings → Notices and licenses.
+
+5. Retention and deletion
+
+Local device information and runtime logs stay on the device. You can clear logs in the app or remove local data by uninstalling the app. Exported ZIP files are stored or shared by you. The app has no account system, so there is no account-deletion process.
+
+6. Your rights
+
+You can view and revoke permissions in system settings, clear logs in the app, or uninstall the app to stop using it. To inquire about, correct, or delete personal information, or to withdraw consent, contact us through “Follow the author on Coolapk” in the app.
+
+7. Minors
+
+XiangTou is not intended for children under 14. Minors should use the app under guardian supervision.
+
+8. Security
+
+Audio transmission occurs only on the local network. When DLNA casting is on, the receiver is visible to devices on the same network; use it only on trusted networks and protect device access. No network transmission can be guaranteed absolutely secure.
+
+The open-source build does not verify APK signatures, package names, or debug status. You may compile, modify, and distribute it, but keep the license and third-party notices.
+
+9. Background keep-alive and battery optimization
+
+Background keep-alive is optional. When enabled, the app starts a lightweight foreground service to raise process priority in the background. The service does not capture audio or participate in casting, but Android requires a persistent notification. When disabled, the service stops and the notification disappears.
+
+The Battery whitelist entry shows whether the app is on the system battery optimization whitelist and provides a link to system settings. You confirm whether to add it; the app only reads the system status and does not upload it. Paths vary by manufacturer, and whitelisting does not guarantee the app will never be stopped by the system or vendor policy.
+
+The open-source build does not enable APK integrity verification. Modified, re-signed, or repackaged builds are the distributor's responsibility and are not officially supported.
+
+10. Policy updates
+
+When this policy changes, we update the version number. Material changes to processing purposes, information types, or permissions will be presented in an in-app dialog for renewed consent.

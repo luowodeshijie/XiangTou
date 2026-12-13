@@ -90,8 +90,8 @@ public final class KeepAliveService extends Service {
             return;
         }
         NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
-                "后台保活", NotificationManager.IMPORTANCE_MIN);
-        channel.setDescription("保持响投进程存活，不参与音频投送");
+                I18n.t(this, "后台保活"), NotificationManager.IMPORTANCE_MIN);
+        channel.setDescription(I18n.t(this, "保持响投进程存活，不参与音频投送"));
         channel.setShowBadge(false);
         channel.setSound(null, null);
         channel.enableVibration(false);
@@ -125,8 +125,8 @@ public final class KeepAliveService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         builder.setSmallIcon(R.drawable.ic_homepod)
-                .setContentTitle("响投后台保活")
-                .setContentText("保持投送连接稳定")
+                .setContentTitle(I18n.t(this, "响投后台保活"))
+                .setContentText(I18n.t(this, "保持投送连接稳定"))
                 .setContentIntent(pending)
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .setVisibility(Notification.VISIBILITY_SECRET)

@@ -19,6 +19,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.shengqiong.glow.I18n;
 import com.shengqiong.glow.R;
 
 import java.util.function.IntConsumer;
@@ -51,12 +52,12 @@ public final class GlassDialog extends Dialog {
         }
 
         public Builder title(String value) {
-            title = value;
+            title = value == null ? null : I18n.t(activity, value);
             return this;
         }
 
         public Builder message(String value) {
-            message = value;
+            message = value == null ? null : I18n.longMessage(activity, value);
             return this;
         }
 
@@ -66,19 +67,26 @@ public final class GlassDialog extends Dialog {
         }
 
         public Builder positive(String text, Runnable action) {
-            positiveText = text;
+            positiveText = text == null ? null : I18n.t(activity, text);
             positiveAction = action;
             return this;
         }
 
         public Builder negative(String text, Runnable action) {
-            negativeText = text;
+            negativeText = text == null ? null : I18n.t(activity, text);
             negativeAction = action;
             return this;
         }
 
         public Builder items(String[] values, IntConsumer action) {
-            items = values;
+            if (values == null) {
+                items = null;
+            } else {
+                items = new String[values.length];
+                for (int i = 0; i < values.length; i++) {
+                    items[i] = I18n.t(activity, values[i]);
+                }
+            }
             itemAction = action;
             return this;
         }
@@ -297,6 +305,7 @@ public final class GlassDialog extends Dialog {
         root.addView(card, cardLp);
         setContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        I18n.translateTree(root);
 
         card.setAlpha(0f);
         card.setScaleX(0.88f);

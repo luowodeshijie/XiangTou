@@ -185,23 +185,6 @@ final class HomePodRouteBridge {
         systemOutputSuspended = false;
     }
 
-    static boolean hasSystemSpeakerRoute() {
-        if (router == null) {
-            return false;
-        }
-        try {
-            for (MediaRoute2Info route : router.getRoutes()) {
-
-                if (route != null && route.isSystemRoute()
-                        && "DEFAULT_ROUTE".equals(route.getId())) {
-                    return true;
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return false;
-    }
-
     private static boolean hasHomePod(List<MediaRoute2Info> routes) {
         if (routes == null) {
             return false;

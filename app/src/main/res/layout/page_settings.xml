@@ -156,6 +156,11 @@
                 android:clipToOutline="true">
 
                 <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
                     android:id="@+id/settings_appearance"
                     android:layout_width="match_parent"
                     android:layout_height="58dp"
@@ -200,6 +205,60 @@
                         android:contentDescription="@null"
                         android:src="@drawable/ic_chevron"
                         android:tint="@color/text_tertiary" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="50dp"
+                    android:background="@color/divider" />
+
+                <LinearLayout
+                    android:id="@+id/settings_language"
+                    android:layout_width="match_parent"
+                    android:layout_height="58dp"
+                    android:background="@drawable/bg_settings_row"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="14dp">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_language"
+                        android:tint="@color/muted_strong" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/noto_sans_sc_regular"
+                        android:text="语言"
+                        android:textColor="@color/text"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/settings_language_value"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:fontFamily="@font/noto_sans_sc_regular"
+                        android:text="跟随系统"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+
+                    <ImageView
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_chevron"
+                        android:tint="@color/text_tertiary" />
+                </LinearLayout>
                 </LinearLayout>
             </com.shengqiong.glow.glass.GlassCard>
 
@@ -382,9 +441,17 @@
                         android:paddingStart="16dp"
                         android:paddingEnd="14dp">
 
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_log"
+                            android:tint="@color/accent" />
+
                         <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
                             android:layout_weight="1"
                             android:orientation="vertical">
 
@@ -418,7 +485,7 @@
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="50dp"
                         android:background="@color/divider" />
 
                     <LinearLayout
@@ -482,7 +549,7 @@
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="50dp"
                         android:background="@color/divider" />
 
                     <LinearLayout
@@ -497,9 +564,17 @@
                         android:paddingStart="16dp"
                         android:paddingEnd="14dp">
 
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_book"
+                            android:tint="@color/accent" />
+
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
                             android:layout_weight="1"
                             android:fontFamily="@font/noto_sans_sc_regular"
                             android:text="使用说明"
@@ -517,7 +592,7 @@
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="50dp"
                         android:background="@color/divider" />
 
                     <LinearLayout
@@ -579,7 +654,7 @@
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="50dp"
                         android:background="@color/divider" />
 
                     <LinearLayout
@@ -597,9 +672,17 @@
                         android:paddingBottom="12dp"
                         android:paddingEnd="14dp">
 
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:contentDescription="@null"
+                            android:src="@mipmap/ic_launcher"
+                            android:scaleType="centerCrop" />
+
                         <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
                             android:layout_weight="1"
                             android:orientation="vertical">
 
@@ -636,7 +719,7 @@
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="50dp"
                         android:background="@color/divider" />
 
                     <LinearLayout
@@ -651,9 +734,17 @@
                         android:paddingStart="16dp"
                         android:paddingEnd="14dp">
 
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_terms"
+                            android:tint="@color/muted_strong" />
+
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
                             android:layout_weight="1"
                             android:fontFamily="@font/noto_sans_sc_regular"
                             android:text="声明与许可"
@@ -670,7 +761,7 @@
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="50dp"
                         android:background="@color/divider" />
 
                     <LinearLayout
@@ -685,9 +776,17 @@
                         android:paddingStart="16dp"
                         android:paddingEnd="14dp">
 
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_shield"
+                            android:tint="@color/ok" />
+
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
                             android:layout_weight="1"
                             android:fontFamily="@font/noto_sans_sc_regular"
                             android:text="隐私政策"
@@ -704,7 +803,7 @@
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="50dp"
                         android:background="@color/divider" />
 
                     <LinearLayout
@@ -719,9 +818,17 @@
                         android:paddingStart="16dp"
                         android:paddingEnd="14dp">
 
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_doc"
+                            android:tint="@color/muted_strong" />
+
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
                             android:layout_weight="1"
                             android:fontFamily="@font/noto_sans_sc_regular"
                             android:text="个人信息清单"
@@ -738,7 +845,7 @@
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="50dp"
                         android:background="@color/divider" />
 
                     <LinearLayout
@@ -753,9 +860,17 @@
                         android:paddingStart="16dp"
                         android:paddingEnd="14dp">
 
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_terms"
+                            android:tint="@color/muted_strong" />
+
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
                             android:layout_weight="1"
                             android:fontFamily="@font/noto_sans_sc_regular"
                             android:text="用户协议"

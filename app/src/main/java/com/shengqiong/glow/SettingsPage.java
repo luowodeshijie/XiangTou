@@ -44,6 +44,7 @@ public final class SettingsPage {
     private final Host host;
     private final SharedPreferences prefs;
     private final TextView appearanceValue;
+    private final TextView languageValue;
     private final TextView updateValue;
     private final GlassSwitch logSwitch;
     private final GlassSwitch hideBackgroundSwitch;
@@ -60,6 +61,7 @@ public final class SettingsPage {
 
         prefs = activity.getSharedPreferences("shengqiong", Activity.MODE_PRIVATE);
         appearanceValue = root.findViewById(R.id.settings_appearance_value);
+        languageValue = root.findViewById(R.id.settings_language_value);
         updateValue = root.findViewById(R.id.settings_update_value);
         TextView version = root.findViewById(R.id.settings_version);
         version.setText("Android AirPlay 2 发送端 · " + host.versionName());
@@ -135,6 +137,7 @@ public final class SettingsPage {
             GlassToast.show(activity, "正在重新扫描设备…", false);
         });
         root.findViewById(R.id.settings_appearance).setOnClickListener(v -> showAppearance());
+        root.findViewById(R.id.settings_language).setOnClickListener(v -> showLanguage());
         root.findViewById(R.id.settings_log).setOnClickListener(v -> host.showLogDialog());
         root.findViewById(R.id.settings_export_logs).setOnClickListener(v -> host.exportLogs());
         root.findViewById(R.id.settings_help).setOnClickListener(v -> host.showHelp());
@@ -154,7 +157,7 @@ public final class SettingsPage {
                         "用户协议", ComplianceConfig.TERMS_ASSET)));
 
         for (int id : new int[]{R.id.settings_add_ip, R.id.settings_rescan,
-                R.id.settings_appearance, R.id.settings_keep_alive,
+                R.id.settings_appearance, R.id.settings_language, R.id.settings_keep_alive,
                 R.id.settings_battery_whitelist, R.id.settings_hide_background,
                 R.id.settings_log, R.id.settings_export_logs, R.id.settings_help,
                 R.id.settings_check_update, R.id.settings_about,
@@ -167,6 +170,7 @@ public final class SettingsPage {
 
     public void refresh() {
         appearanceValue.setText(ThemeMode.label(activity));
+        languageValue.setText(AppLanguage.label(activity));
         refreshUpdateStatus();
         boolean logEnabled = ComplianceConfig.hasPrivacyConsent(activity)
                 && prefs.getBoolean("runtime_log_enabled", false);
@@ -292,6 +296,27 @@ public final class SettingsPage {
                         activity.getSharedPreferences("shengqiong", Activity.MODE_PRIVATE)
                                 .edit().putInt("restore_tab", 3).apply();
 
+                        activity.getWindow().getDecorView().postDelayed(
+                                activity::recreate, 230);
+                    }
+                })
+                .negative("取消", null)
+                .show();
+    }
+
+    private void showLanguage() {
+        int current = AppLanguage.get(activity);
+        new GlassDialog.Builder(activity, backdrop)
+                .title("语言")
+                .message("选择应用语言。当前界面文案以简体中文为主，"
+                        + "其他语言的界面文案会随翻译资源逐步补齐。")
+                .items(new String[]{"跟随系统", "简体中文", "English"}, which -> {
+                    if (which != current) {
+                        AppLanguage.set(activity, which);
+                        activity.getSharedPreferences("shengqiong", Activity.MODE_PRIVATE)
+                                .edit().putInt("restore_tab", 3).apply();
+                        GlassToast.show(activity,
+                                "已切换为 " + AppLanguage.label(activity), false);
                         activity.getWindow().getDecorView().postDelayed(
                                 activity::recreate, 230);
                     }

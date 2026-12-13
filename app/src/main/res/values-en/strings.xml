@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">XiangTou</string>
+    <string name="accessibility_service_label">XiangTou Auto Cast</string>
+    <string name="accessibility_service_description">Only after you enable “Auto Cast” and start internal-audio casting, this service automatically switches the screen capture range to “Entire screen” and taps the system confirmation button. It does not read, save, or upload screen content.</string>
+</resources>

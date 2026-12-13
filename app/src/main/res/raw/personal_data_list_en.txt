@@ -1,0 +1,66 @@
+XiangTou Personal Data Collection and Sharing List
+
+1. Personal data collected
+
+1) Local device information
+Types: device name, IP address, port, model, protocol capabilities, Wi-Fi status.
+Purpose: discover, display, and connect local audio devices.
+When: scanning, rescanning, or manually adding a device.
+Storage: kept only in memory and necessary local preferences; not uploaded.
+
+2) Audio data
+Types: microphone audio, internal system audio, or system playback mix captured through Shizuku/Root.
+Purpose: cast your selected audio to the chosen device.
+When: starting casting or switching the audio source.
+Storage: transmitted in real time; no recording files are saved and nothing is uploaded.
+
+3) DLNA casting
+Types: DLNA device name, local IP address, port, received audio stream.
+Purpose: let a music app on the same network discover “XiangTou (HomePod)” and cast audio to it, which the app forwards to HomePod.
+When: you turn on DLNA casting and select XiangTou in a music app.
+Storage: received and forwarded in real time; audio is not stored or uploaded. Advertising and the port stop when the switch is off or the connection is closed.
+
+4) Current media information
+Types: current player title, artist, album artwork, playback state.
+Purpose: show current playback on the Now Playing page and Sound Glow, and send title and artist to HomePod.
+When: after you grant notification access and use casting or Now Playing; when Sound Glow is off, title and artist are still sent but artwork is not.
+Storage: used only in the local interface; no history is kept and nothing is uploaded.
+
+5) Background keep-alive and battery whitelist status
+Types: background keep-alive switch state, system battery optimization whitelist status.
+Purpose: keep the app's background priority and tell you whether to open system settings to join the whitelist.
+When: you enable Background keep-alive or tap Battery whitelist.
+Storage: kept only in local preferences; not uploaded.
+
+6) Update check requests
+Types: IP address, current app version.
+Purpose: request public release information from GitHub to determine whether a new version exists.
+When: you tap Check for updates in Settings.
+Storage: not stored on an app server; the app only caches the result locally and does not store the IP address.
+
+7) Runtime logs
+Types: connection, protocol, and error information, possibly including device names and IP addresses.
+Purpose: diagnose connection and playback issues.
+When: after you manually enable runtime logs.
+Storage: kept only on the device; can be cleared or exported as a ZIP in the app. You choose where to share an export; nothing is uploaded.
+
+2. Third-party sharing
+
+Except for update checks that request public release information from GitHub, XiangTou does not share personal information with third-party servers. Audio is sent only to local audio devices you select. The app does not include advertising, analytics, push, or crash-reporting SDKs.
+
+3. Permissions
+
+Microphone: capture microphone or internal system audio.
+Shizuku: after installation and authorization, capture system playback mix through an ADB shell identity; screen images are not read.
+Wi-Fi and network state: discover local devices and maintain connections; when DLNA casting is on, advertise the receiver and receive audio from a music app.
+Notifications: show foreground casting status.
+Notification access: read current media-session information for Sound Glow and artwork.
+Screen recording / MediaProjection: capture internal audio after system authorization; screen images are not stored.
+Accessibility service: only when you enable “Enable accessibility” and use Internal audio, automatically select “Entire screen” and tap the system cast confirmation button; screen images and input are not read or stored.
+Foreground service: continue casting in the background; when background keep-alive is on, a low-priority silent notification is shown.
+Battery optimization whitelist: after your confirmation, join the system whitelist to reduce background restrictions.
+Wake locks and vibration: maintain connections and provide feedback.
+
+4. Your rights
+
+You can revoke permissions in system settings, clear logs in the app, or uninstall the app to delete local data. The app has no account system and therefore no account-deletion process.

@@ -69,10 +69,13 @@ public final class AudioPage {
     private final View swap;
     private final LiquidGlassSeekBar masterVolume;
     private final TextView masterPercent;
+    private final View masterRow;
     private final View volumeLink;
     private final TextView volumeLinkValue;
     private final GlassSwitch notificationVolume;
+    private final GlassSwitch notificationAllVolume;
     private final GlassSwitch volumeKeyControl;
+    private final GlassSwitch volumeMemory;
     private final GlassSwitch alacCompression;
     private final LiquidSegmentedControl castMode;
     private final GlassSwitch autoSync;
@@ -96,7 +99,9 @@ public final class AudioPage {
     private boolean leftMini;
     private boolean rightMini;
     private boolean syncingNotificationVolume;
+    private boolean syncingNotificationAllVolume;
     private boolean syncingVolumeKeyControl;
+    private boolean syncingVolumeMemory;
     private boolean syncingAlacCompression;
     private boolean syncingAutoSync;
     private boolean syncingRedundantPackets;
@@ -119,10 +124,13 @@ public final class AudioPage {
         swap = root.findViewById(R.id.audio_swap);
         masterVolume = root.findViewById(R.id.audio_master_volume);
         masterPercent = root.findViewById(R.id.audio_master_pct);
+        masterRow = root.findViewById(R.id.audio_master_row);
         volumeLink = root.findViewById(R.id.audio_volume_link);
         volumeLinkValue = root.findViewById(R.id.audio_volume_link_value);
         notificationVolume = root.findViewById(R.id.chk_notification_volume);
+        notificationAllVolume = root.findViewById(R.id.chk_notification_all_volume);
         volumeKeyControl = root.findViewById(R.id.chk_volume_keys);
+        volumeMemory = root.findViewById(R.id.chk_volume_memory);
         alacCompression = root.findViewById(R.id.chk_alac_compression);
         castMode = root.findViewById(R.id.audio_cast_mode);
         autoSync = root.findViewById(R.id.chk_auto_sync);
@@ -158,6 +166,7 @@ public final class AudioPage {
         wireVolumeLink();
         wireNotificationVolume();
         wireVolumeKeyControl();
+        wireVolumeMemory();
         wireAlacCompression();
         wireCastModes();
         wireAutoSync();
@@ -196,11 +205,12 @@ public final class AudioPage {
                 .message("先分别拖好每台 HomePod 的音量，再选跟随方式。\n\n"
                         + "· 同步：主音量同时把所有设备设成同一数值。\n"
                         + "· 固定差值：保留每台与主音量的差值，主音量变化时一起移动。\n"
-                        + "· 按比例：保留每台与主音量的比例，主音量变化时按比例缩放。\n\n"
+                        + "· 按比例：保留每台与主音量的比例，主音量变化时按比例缩放。\n"
+                        + "· 单独调整：主音量不再联动，每台设备独立调节。\n\n"
                         + "切换模式会以当前各台音量为基准重新建立关系。")
-                .items(new String[]{"同步", "固定差值", "按比例"}, which -> {
+                .items(new String[]{"同步", "固定差值", "按比例", "单独调整"}, which -> {
                     CastCoordinator.get().setVolumeLinkMode(which);
-                    volumeLinkValue.setText(CastCoordinator.volumeLinkName(which));
+                    updateVolumeLinkUi();
                     for (DeviceVolumeRow row : deviceVolumeRows) {
                         int value = CastCoordinator.get().deviceVolumePercent(row.device.host);
                         row.seek.setProgress(value);
@@ -211,13 +221,52 @@ public final class AudioPage {
                 })
                 .negative("取消", null)
                 .show());
+        updateVolumeLinkUi();
         JellyPress.attach(volumeLink);
+    }
+
+    private void updateVolumeLinkUi() {
+        int mode = CastCoordinator.get().volumeLinkMode();
+        volumeLinkValue.setText(CastCoordinator.volumeLinkName(mode));
+        List<DeviceScanner.Device> selected = host.selectedDevices();
+        int count = selected == null ? 0 : selected.size();
+        boolean independent = mode == CastCoordinator.VOLUME_LINK_INDEPENDENT && count >= 2;
+        if (masterRow != null) {
+            masterRow.setVisibility(independent ? View.GONE : View.VISIBLE);
+        }
+        if (masterPercent != null) {
+            masterPercent.setVisibility(independent ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private int displayMasterVolume() {
+        int current = CastCoordinator.get().volumePercent();
+        if (!CastCoordinator.get().isActive()) {
+            int remembered = CastCoordinator.get().rememberedMasterVolume(activity);
+            if (remembered >= 0) {
+                return remembered;
+            }
+        }
+        return current;
+    }
+
+    private int displayDeviceVolume(DeviceScanner.Device device) {
+        int current = CastCoordinator.get().deviceVolumePercent(device.host);
+        if (!CastCoordinator.get().isActive()) {
+            int remembered = CastCoordinator.get().rememberedDeviceVolume(
+                    activity, device.host, device.name);
+            if (remembered >= 0) {
+                return remembered;
+            }
+        }
+        return current;
     }
 
     private void wireMasterVolume() {
         masterVolume.setMax(100);
-        masterVolume.setProgress(CastCoordinator.get().volumePercent());
-        masterPercent.setText(CastCoordinator.get().volumePercent() + "%");
+        int initialMaster = displayMasterVolume();
+        masterVolume.setProgress(initialMaster);
+        masterPercent.setText(initialMaster + "%");
         masterVolume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -259,11 +308,13 @@ public final class AudioPage {
         syncingNotificationVolume = true;
         notificationVolume.setChecked(enabled);
         syncingNotificationVolume = false;
+        updateNotificationAllVisibility(enabled);
         notificationVolume.setOnCheckedChangeListener((button, checked) -> {
             if (syncingNotificationVolume) {
                 return;
             }
             prefs.edit().putBoolean(CastingService.PREF_NOTIFICATION_VOLUME, checked).apply();
+            updateNotificationAllVisibility(checked);
             CastingService.refreshVolumeNotification();
             if (checked && !notificationsAllowed()) {
                 GlassToast.show(activity,
@@ -274,6 +325,33 @@ public final class AudioPage {
                         : "已关闭通知中心音量控制", false);
             }
         });
+
+        if (notificationAllVolume == null) {
+            return;
+        }
+        boolean allEnabled = prefs.getBoolean(
+                CastingService.PREF_NOTIFICATION_VOLUME_ALL, false);
+        syncingNotificationAllVolume = true;
+        notificationAllVolume.setChecked(allEnabled);
+        syncingNotificationAllVolume = false;
+        notificationAllVolume.setOnCheckedChangeListener((button, checked) -> {
+            if (syncingNotificationAllVolume) {
+                return;
+            }
+            prefs.edit()
+                    .putBoolean(CastingService.PREF_NOTIFICATION_VOLUME_ALL, checked)
+                    .apply();
+            CastingService.refreshVolumeNotification();
+            GlassToast.show(activity, checked
+                    ? "已开启：通知中心会显示每台设备的音量条"
+                    : "已关闭：通知中心只显示主音量", false);
+        });
+    }
+
+    private void updateNotificationAllVisibility(boolean visible) {
+        if (notificationAllVolume != null) {
+            notificationAllVolume.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void wireVolumeKeyControl() {
@@ -293,6 +371,29 @@ public final class AudioPage {
             GlassToast.show(activity, checked
                     ? "已开启：投送时音量键直接调节 HomePod"
                     : "已关闭：音量键恢复调节本机音量", false);
+        });
+    }
+
+    private void wireVolumeMemory() {
+        if (volumeMemory == null) {
+            return;
+        }
+        boolean enabled = prefs.getBoolean(CastCoordinator.PREF_VOLUME_MEMORY, false);
+        syncingVolumeMemory = true;
+        volumeMemory.setChecked(enabled);
+        syncingVolumeMemory = false;
+        volumeMemory.setOnCheckedChangeListener((button, checked) -> {
+            if (syncingVolumeMemory) {
+                return;
+            }
+            prefs.edit().putBoolean(CastCoordinator.PREF_VOLUME_MEMORY, checked).apply();
+            if (checked) {
+                saveChannels();
+                CastCoordinator.get().saveVolumeMemory();
+            }
+            GlassToast.show(activity, checked
+                    ? "已开启：连接后恢复上次各设备的音量"
+                    : "已关闭：连接时使用默认音量", true);
         });
     }
 
@@ -671,6 +772,74 @@ public final class AudioPage {
         return String.format(Locale.CHINA, "%.2f 秒", Math.max(0, ms) / 1000f);
     }
 
+    private void addSingleDeviceVolume(DeviceScanner.Device device) {
+        LinearLayout block = new LinearLayout(activity);
+        block.setOrientation(LinearLayout.VERTICAL);
+        block.setPadding(0, dp(7), 0, dp(3));
+
+        TextView name = new TextView(activity);
+        name.setText(device.name + I18n.t(activity, " · 音量"));
+        name.setTextColor(activity.getColor(R.color.text_secondary));
+        name.setTextSize(12);
+        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        try {
+            name.setTypeface(activity.getResources().getFont(R.font.noto_sans_sc_bold));
+        } catch (Throwable ignored) {
+        }
+        block.addView(name, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout sliderRow = new LinearLayout(activity);
+        sliderRow.setOrientation(LinearLayout.HORIZONTAL);
+        sliderRow.setGravity(Gravity.CENTER_VERTICAL);
+        sliderRow.setPadding(0, dp(1), 0, 0);
+
+        LiquidGlassSeekBar seek = new LiquidGlassSeekBar(activity);
+        seek.setMax(100);
+        seek.setStepSize(5);
+        seek.setProgress(displayDeviceVolume(device));
+        sliderRow.addView(seek, new LinearLayout.LayoutParams(0, dp(30), 1f));
+
+        TextView pct = new TextView(activity);
+        pct.setText(seek.getProgress() + "%");
+        pct.setTextColor(activity.getColor(R.color.muted));
+        pct.setTextSize(10);
+        pct.setGravity(Gravity.END);
+        LinearLayout.LayoutParams pctLp = new LinearLayout.LayoutParams(dp(40),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        pctLp.leftMargin = dp(6);
+        sliderRow.addView(pct, pctLp);
+        block.addView(sliderRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        DeviceVolumeRow volumeRow = new DeviceVolumeRow(device, seek, pct);
+        deviceVolumeRows.add(volumeRow);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    pct.setText(progress + "%");
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+                Haptics.press(bar);
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                int value = bar.getProgress();
+                CastCoordinator.get().setDeviceVolume(device.host, value);
+                pct.setText(value + "%");
+            }
+        });
+        deviceVolumeContainer.addView(block);
+    }
+
     private void rebuildDeviceVolumes() {
         if (deviceVolumeContainer == null) {
             return;
@@ -688,8 +857,13 @@ public final class AudioPage {
             return;
         }
         if (selected.size() == 1) {
-            masterVolume.setProgress(CastCoordinator.get().volumePercent());
-            masterPercent.setText(CastCoordinator.get().volumePercent() + "%");
+            int initialSingle = displayMasterVolume();
+            masterVolume.setProgress(initialSingle);
+            masterPercent.setText(initialSingle + "%");
+            DeviceScanner.Device only = selected.get(0);
+            if (only != null && (only.isAppleTVReceiver() || only.isMacReceiver())) {
+                addSingleDeviceVolume(only);
+            }
             return;
         }
         if (stereoPairActive && selected.size() == 2) {
@@ -785,7 +959,7 @@ public final class AudioPage {
             LiquidGlassSeekBar seek = new LiquidGlassSeekBar(activity);
             seek.setMax(100);
             seek.setStepSize(5);
-            seek.setProgress(CastCoordinator.get().deviceVolumePercent(device.host));
+            seek.setProgress(displayDeviceVolume(device));
             sliderRow.addView(seek, new LinearLayout.LayoutParams(0, dp(30), 1f));
 
             TextView pct = new TextView(activity);
@@ -835,8 +1009,9 @@ public final class AudioPage {
                 deviceVolumeContainer.addView(divider, dividerLp);
             }
         }
-        masterVolume.setProgress(CastCoordinator.get().volumePercent());
-        masterPercent.setText(CastCoordinator.get().volumePercent() + "%");
+        int initialMaster = displayMasterVolume();
+        masterVolume.setProgress(initialMaster);
+        masterPercent.setText(initialMaster + "%");
     }
 
     public void updateVolumeFromReceiver() {
@@ -877,6 +1052,8 @@ public final class AudioPage {
         if (latencyStats != null) {
             latencyStats.setText(CastCoordinator.get().syncStatus());
         }
+        updateNotificationAllVisibility(
+                prefs.getBoolean(CastingService.PREF_NOTIFICATION_VOLUME, true));
         updateCurrentLatency();
         List<DeviceScanner.Device> selected = host.selectedDevices();
         int selectedCount = selected == null ? 0 : selected.size();
@@ -888,8 +1065,7 @@ public final class AudioPage {
             rightHost = pair[1].host;
         }
         rebuildDeviceVolumes();
-        volumeLinkValue.setText(CastCoordinator.get().volumeLinkName(
-                CastCoordinator.get().volumeLinkMode()));
+        updateVolumeLinkUi();
         volumeLink.setVisibility(selectedCount >= 2 ? View.VISIBLE : View.GONE);
         int layout = ChannelLayout.fromPref(prefs.getString(ChannelLayout.PREF_KEY, "multi"));
         boolean channelSplit = stereoPairActive
@@ -1017,6 +1193,8 @@ public final class AudioPage {
                 .putBoolean("stereo_left_mini", leftMini)
                 .putBoolean("stereo_right_mini", rightMini)
                 .apply();
+        ChannelLayout.setCustomMode(prefs, leftHost, ChannelLayout.ROUTE_LEFT);
+        ChannelLayout.setCustomMode(prefs, rightHost, ChannelLayout.ROUTE_RIGHT);
     }
 
     private String volumeRole(int layout, int count, int index, String host) {

@@ -283,16 +283,6 @@ public final class GlassButton extends GlassCard {
         setBackground(d);
     }
 
-    public void setSegmentSelected(boolean selected) {
-        if (selected) {
-            setGlassTint(isNight(getContext()) ? 0xFF0A84FF : 0xFF007AFF, 0.34f);
-            label.setTextColor(0xFFFFFFFF);
-        } else {
-            setGlassTint(0xFFFFFFFF, 0.10f);
-            label.setTextColor(isNight(getContext()) ? 0xFFFFFFFF : 0xFF000000);
-        }
-    }
-
     public void setSemibold() {
         try {
             label.setTypeface(getResources().getFont(R.font.noto_sans_sc_bold));

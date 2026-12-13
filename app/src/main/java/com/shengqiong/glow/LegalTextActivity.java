@@ -77,8 +77,14 @@ public final class LegalTextActivity extends ThemedActivity {
         StringBuilder out = new StringBuilder();
         String name = asset.contains(".")
                 ? asset.substring(0, asset.lastIndexOf('.')) : asset;
-        try (InputStream in = getResources().openRawResource(
-                getResources().getIdentifier(name, "raw", getPackageName()));
+        int resId = getResources().getIdentifier(name, "raw", getPackageName());
+        if (I18n.isEnglish(this)) {
+            int englishId = getResources().getIdentifier(name + "_en", "raw", getPackageName());
+            if (englishId != 0) {
+                resId = englishId;
+            }
+        }
+        try (InputStream in = getResources().openRawResource(resId);
              BufferedReader reader = new BufferedReader(
                      new InputStreamReader(in, StandardCharsets.UTF_8))) {
             String line;

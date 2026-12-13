@@ -37,6 +37,7 @@ public final class LiquidSegmentedControl extends GlassCard {
     private final Typeface regularTypeface;
     private final Typeface boldTypeface;
     private final RectF selectionRect = new RectF();
+    private final float baseLabelPx;
 
     private GradientDrawable selectionLayer;
     private boolean selectionLayerDark;
@@ -61,6 +62,9 @@ public final class LiquidSegmentedControl extends GlassCard {
     public LiquidSegmentedControl(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
         padding = dp(4);
+        baseLabelPx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, 14f,
+                context.getResources().getDisplayMetrics());
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         boolean dark = ThemeMode.isDark(context);
         regularTypeface = loadTypeface(R.font.noto_sans_sc_regular, Typeface.NORMAL);
@@ -152,6 +156,8 @@ public final class LiquidSegmentedControl extends GlassCard {
                 label.setGravity(Gravity.CENTER);
                 label.setIncludeFontPadding(false);
                 label.setSingleLine(true);
+                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                label.setTag("no-auto-size");
                 label.setClickable(false);
                 label.setFocusable(false);
                 label.setTypeface(regularTypeface);
@@ -242,6 +248,41 @@ public final class LiquidSegmentedControl extends GlassCard {
                 label.setShadowLayer(0f, 0f, 0f, 0x00000000);
             }
         }
+        post(this::fitLabels);
+    }
+
+    public void fitLabelSizes() {
+        fitLabels();
+    }
+
+    private void fitLabels() {
+        int count = labels.size();
+        int width = getWidth();
+        if (count == 0 || width <= 0) {
+            return;
+        }
+        float cell = (width - padding * 2f) / count;
+        float available = Math.max(1f, cell - dp(8f));
+        float minPx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, 7f,
+                getResources().getDisplayMetrics());
+        for (TextView label : labels) {
+            android.graphics.Paint measurePaint = new android.graphics.Paint(label.getPaint());
+            measurePaint.setTextSize(baseLabelPx);
+            float measured = measurePaint.measureText(label.getText().toString());
+            float target = measured > available
+                    ? Math.max(minPx, baseLabelPx * available / measured)
+                    : baseLabelPx;
+            if (Math.abs(label.getTextSize() - target) > 0.5f) {
+                label.setTextSize(TypedValue.COMPLEX_UNIT_PX, target);
+            }
+        }
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        fitLabels();
     }
 
     private GradientDrawable trackBackground() {

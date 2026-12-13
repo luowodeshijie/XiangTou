@@ -12,13 +12,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 OUT="$ROOT/build"
 APK_NAME="${APK_NAME:-XiangTou.apk}"
-VERSION_CODE="${VERSION_CODE:-143}"
-VERSION_NAME="${VERSION_NAME:-1.7.0}"
+VERSION_CODE="${VERSION_CODE:-180}"
+VERSION_NAME="${VERSION_NAME:-1.8.0}"
 KOTLIN_SRC="$ROOT/app/src/main/java/com/shengqiong/glow/airplay"
 KOTLIN_OUT="$OUT/kotlin"
 KOTLIN_STDLIB="$ROOT/tools/lib/kotlin-stdlib.jar"
 SHIZUKU_LIB="$ROOT/tools/lib/shizuku"
-SHIZUKU_CLASSPATH="$SHIZUKU_LIB/shizuku-api-13.1.5.jar:$SHIZUKU_LIB/shizuku-aidl-13.1.5.jar:$SHIZUKU_LIB/shizuku-shared-13.1.5.jar:$SHIZUKU_LIB/shizuku-provider-13.1.5.jar:$SHIZUKU_LIB/shizuku-annotation-1.7.1.jar"
+SHIZUKU_CLASSPATH="$SHIZUKU_LIB/shizuku-api-13.1.5.jar:$SHIZUKU_LIB/shizuku-aidl-13.1.5.jar:$SHIZUKU_LIB/shizuku-shared-13.1.5.jar:$SHIZUKU_LIB/shizuku-provider-13.1.5.jar:$SHIZUKU_LIB/shizuku-annotation.jar"
 KOTLINC="${KOTLINC:-/tmp/kotlinc/bin/kotlinc}"
 
 rm -rf "$OUT"
@@ -62,7 +62,7 @@ find "$OUT/classes" "$KOTLIN_OUT" -name '*.class' > "$OUT/classes.txt"
 echo "$KOTLIN_STDLIB" >> "$OUT/classes.txt"
 for jar in "$SHIZUKU_LIB"/*.jar; do
   case "$jar" in
-    *shizuku-annotation-*) continue ;;
+    *shizuku-annotation*) continue ;;
   esac
   echo "$jar" >> "$OUT/classes.txt"
 done

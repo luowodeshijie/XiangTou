@@ -138,8 +138,8 @@ public class DlnaIdleService extends Service {
                 (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
-                    "DLNA 投送", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("DLNA 待机与投送状态");
+                    I18n.t(this, "DLNA 投送"), NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription(I18n.t(this, "DLNA 待机与投送状态"));
             manager.createNotificationChannel(channel);
         }
         Intent open = new Intent(this, MainActivity.class)
@@ -150,8 +150,8 @@ public class DlnaIdleService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         builder.setSmallIcon(R.drawable.ic_homepod)
-                .setContentTitle("响投 · DLNA")
-                .setContentText(detail)
+                .setContentTitle(I18n.t(this, "响投 · DLNA"))
+                .setContentText(I18n.t(this, detail))
                 .setContentIntent(pending)
                 .setOngoing(true)
                 .setShowWhen(false)

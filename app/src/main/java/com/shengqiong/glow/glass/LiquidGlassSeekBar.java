@@ -144,17 +144,9 @@ public final class LiquidGlassSeekBar extends SeekBar {
         invalidate();
     }
 
-    public int getStepSize() {
-        return stepSize;
-    }
-
     public void setThumbless(boolean value) {
         thumbless = value;
         invalidate();
-    }
-
-    public boolean isThumbless() {
-        return thumbless;
     }
 
     public void setHapticsEnabled(boolean enabled) {

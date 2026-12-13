@@ -17,8 +17,11 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.view.View;
+import android.widget.RemoteViews;
 
 import java.lang.ref.WeakReference;
+import java.util.List;
 
 public class CastingService extends Service {
 
@@ -32,10 +35,17 @@ public class CastingService extends Service {
             "com.shengqiong.glow.oss.action.VOLUME_UP";
     public static final String ACTION_VOLUME_DOWN =
             "com.shengqiong.glow.oss.action.VOLUME_DOWN";
+    public static final String ACTION_DEVICE_VOLUME =
+            "com.shengqiong.glow.oss.action.DEVICE_VOLUME";
+    public static final String EXTRA_VOLUME_HOST = "volume_host";
+    public static final String MASTER_VOLUME_HOST = "__master_volume__";
+    public static final String EXTRA_VOLUME_DELTA = "volume_delta";
     public static final String EXTRA_SYSTEM_ROUTE = "system_route";
     public static final String PREF_SYSTEM_MEDIA_OUTPUT = "system_media_output";
     public static final String PREF_NOTIFICATION_VOLUME =
             "notification_volume_enabled";
+    public static final String PREF_NOTIFICATION_VOLUME_ALL =
+            "notification_volume_all_enabled";
     public static final String PREF_VOLUME_KEY_CONTROL =
             "volume_key_control_enabled";
     public static final String PREF_ALAC_COMPRESSION =
@@ -128,11 +138,37 @@ public class CastingService extends Service {
                 int direction = ACTION_VOLUME_UP.equals(intent.getAction()) ? 5 : -5;
                 int next = Math.max(0, Math.min(100,
                         CastCoordinator.get().volumePercent() + direction));
-                CastCoordinator.get().setVolume(next);
+                if (notificationAllVolumeEnabled()) {
+                    if (CastCoordinator.get().volumeLinkMode()
+                            == CastCoordinator.VOLUME_LINK_INDEPENDENT) {
+                        CastCoordinator.get().adjustMasterVolumeFixed(direction);
+                    } else {
+                        CastCoordinator.get().setAllVolumes(next);
+                    }
+                } else {
+                    CastCoordinator.get().setVolume(next);
+                }
                 if (mediaSession != null) {
                     mediaSession.refreshVolume();
                 }
                 Diag.log("service", "通知中心音量: " + next + "%");
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_DEVICE_VOLUME.equals(intent.getAction())) {
+            if (CastCoordinator.get().isActive()
+                    && !CastCoordinator.get().isStarting()) {
+                String host = intent.getStringExtra(EXTRA_VOLUME_HOST);
+                int delta = intent.getIntExtra(EXTRA_VOLUME_DELTA, 0);
+                if (MASTER_VOLUME_HOST.equals(host)) {
+                    CastCoordinator.get().adjustMasterVolumeFixed(delta);
+                    Diag.log("service", "通知栏主音量: " + delta + "%");
+                } else if (host != null && !host.isEmpty()) {
+                    int next = Math.max(0, Math.min(100,
+                            CastCoordinator.get().deviceVolumePercent(host) + delta));
+                    CastCoordinator.get().setDeviceVolume(host, next);
+                    Diag.log("service", "通知栏设备音量: " + host + " " + next + "%");
+                }
             }
             return START_NOT_STICKY;
         }
@@ -316,8 +352,8 @@ public class CastingService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
-                    "AirPlay 投送", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("投送进行中的常驻通知");
+                    I18n.t(this, "AirPlay 投送"), NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription(I18n.t(this, "投送进行中的常驻通知"));
             if (nm != null) {
                 nm.createNotificationChannel(channel);
             }
@@ -325,6 +361,7 @@ public class CastingService extends Service {
 
         boolean volumeControls = getSharedPreferences("shengqiong", MODE_PRIVATE)
                 .getBoolean(PREF_NOTIFICATION_VOLUME, true);
+        boolean volumeAll = notificationAllVolumeEnabled();
         int volume = CastCoordinator.get().volumePercent();
 
         Intent stopIntent = new Intent(this, CastingService.class).setAction(ACTION_STOP);
@@ -333,34 +370,40 @@ public class CastingService extends Service {
         Intent localIntent = new Intent(this, CastingService.class).setAction(ACTION_LOCAL_OUTPUT);
         PendingIntent localPending = PendingIntent.getService(this, 3, localIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Intent openIntent = new Intent(this, MainActivity.class)
-                .setAction(MainActivity.ACTION_OPEN_PLAYER)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent openPending = PendingIntent.getActivity(this, 2, openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        String liveTarget = CastCoordinator.get().targetName();
+        String shownTarget = liveTarget == null || liveTarget.trim().isEmpty()
+                ? notificationName : liveTarget;
+        String target = shownTarget == null || shownTarget.trim().isEmpty()
+                ? I18n.t(this, "AirPlay 音频输出") : (I18n.t(this, "目标：") + shownTarget);
+        Notification.Action localAction = new Notification.Action.Builder(
+                Icon.createWithResource(this, android.R.drawable.stat_sys_headset),
+                I18n.t(this, "切回本机"), localPending).build();
+        Notification.Action stopAction = new Notification.Action.Builder(
+                Icon.createWithResource(this, android.R.drawable.stat_sys_headset),
+                I18n.t(this, "停止"), stopPending).build();
+        if (volumeControls && volumeAll) {
+            return buildDeviceVolumeNotification(target, localAction, stopAction);
+        }
 
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        String target = notificationName == null || notificationName.trim().isEmpty()
-                ? "AirPlay 音频输出" : ("目标：" + notificationName);
         builder.setSmallIcon(R.drawable.ic_homepod)
-                .setContentTitle("响投正在投送")
-                .setContentText(volumeControls ? target + " · 音量 " + volume + "%" : target)
-                .setSubText(volumeControls ? "通知中心音量控制" : null)
-                .setContentIntent(openPending)
+                .setContentTitle(I18n.t(this, "响投正在投送"))
+                .setContentText(volumeControls
+                        ? target + (volumeAll ? I18n.t(this, " · 全部音量 ") : I18n.t(this, " · 音量 "))
+                        + volume + "%"
+                        : target)
+                .setSubText(volumeControls
+                        ? (volumeAll ? I18n.t(this, "通知中心 · 所有设备音量") : I18n.t(this, "通知中心音量控制"))
+                        : null)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false);
 
-        Notification.Action localAction = new Notification.Action.Builder(
-                Icon.createWithResource(this, android.R.drawable.stat_sys_headset),
-                "切回本机", localPending).build();
-        Notification.Action stopAction = new Notification.Action.Builder(
-                Icon.createWithResource(this, android.R.drawable.stat_sys_headset),
-                "停止", stopPending).build();
         if (volumeControls) {
             Intent downIntent = new Intent(this, CastingService.class)
                     .setAction(ACTION_VOLUME_DOWN);
@@ -373,10 +416,10 @@ public class CastingService extends Service {
             builder.setProgress(100, volume, false)
                     .addAction(new Notification.Action.Builder(
                             Icon.createWithResource(this, R.drawable.ic_volume_minus),
-                            "音量 −", downPending).build())
+                            volumeAll ? I18n.t(this, "全部音量 −") : I18n.t(this, "音量 −"), downPending).build())
                     .addAction(new Notification.Action.Builder(
                             Icon.createWithResource(this, R.drawable.ic_volume_plus),
-                            "音量 +", upPending).build())
+                            volumeAll ? I18n.t(this, "全部音量 +") : I18n.t(this, "音量 +"), upPending).build())
                     .addAction(stopAction)
                     .addAction(localAction);
         } else {
@@ -389,6 +432,94 @@ public class CastingService extends Service {
                     .setShowActionsInCompactView(0, 1));
         }
         return builder.build();
+    }
+
+    private Notification buildDeviceVolumeNotification(String target,
+                                                          Notification.Action localAction,
+                                                          Notification.Action stopAction) {
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        builder.setSmallIcon(R.drawable.ic_homepod)
+                .setContentTitle(I18n.t(this, "响投正在投送"))
+                .setContentText(target + I18n.t(this, " · 展开后分别调节每台设备音量"))
+                .setSubText(I18n.t(this, "通知中心 · 多设备音量"))
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setStyle(new Notification.DecoratedCustomViewStyle())
+                .setCustomBigContentView(buildDeviceVolumeView())
+                .addAction(stopAction)
+                .addAction(localAction);
+        return builder.build();
+    }
+
+    private RemoteViews buildDeviceVolumeView() {
+        RemoteViews views = new RemoteViews(getPackageName(), R.layout.notification_volume);
+        List<DeviceScanner.Device> devices = CastCoordinator.get().activeDevices();
+        int[] rows = {R.id.notif_volume_row1, R.id.notif_volume_row2,
+                R.id.notif_volume_row3, R.id.notif_volume_row4};
+        int[] names = {R.id.notif_volume_name1, R.id.notif_volume_name2,
+                R.id.notif_volume_name3, R.id.notif_volume_name4};
+        int[] percents = {R.id.notif_volume_pct1, R.id.notif_volume_pct2,
+                R.id.notif_volume_pct3, R.id.notif_volume_pct4};
+        int[] bars = {R.id.notif_volume_bar1, R.id.notif_volume_bar2,
+                R.id.notif_volume_bar3, R.id.notif_volume_bar4};
+        int[] minus = {R.id.notif_volume_minus1, R.id.notif_volume_minus2,
+                R.id.notif_volume_minus3, R.id.notif_volume_minus4};
+        int[] plus = {R.id.notif_volume_plus1, R.id.notif_volume_plus2,
+                R.id.notif_volume_plus3, R.id.notif_volume_plus4};
+        int master = CastCoordinator.get().volumePercent();
+        views.setTextViewText(R.id.notif_volume_master_pct, master + "%");
+        views.setProgressBar(R.id.notif_volume_master_bar, 100, master, false);
+        views.setOnClickPendingIntent(R.id.notif_volume_master_minus,
+                deviceVolumePending(MASTER_VOLUME_HOST, -5, 294));
+        views.setOnClickPendingIntent(R.id.notif_volume_master_plus,
+                deviceVolumePending(MASTER_VOLUME_HOST, 5, 295));
+        views.setContentDescription(R.id.notif_volume_master_minus, I18n.t(this, "减小音量"));
+        views.setContentDescription(R.id.notif_volume_master_plus, I18n.t(this, "增大音量"));
+        views.setViewVisibility(R.id.notif_volume_master_row, devices.isEmpty() ? View.GONE : View.VISIBLE);
+
+        int count = Math.min(devices.size(), rows.length);
+        for (int i = 0; i < rows.length; i++) {
+            if (i >= count) {
+                views.setViewVisibility(rows[i], View.GONE);
+                continue;
+            }
+            DeviceScanner.Device device = devices.get(i);
+            int percent = CastCoordinator.get().deviceVolumePercent(device.host);
+            views.setViewVisibility(rows[i], View.VISIBLE);
+            views.setTextViewText(names[i], device.name);
+            views.setTextViewText(percents[i], percent + "%");
+            views.setProgressBar(bars[i], 100, percent, false);
+            views.setOnClickPendingIntent(minus[i],
+                    deviceVolumePending(device.host, -5, 300 + i * 2));
+            views.setOnClickPendingIntent(plus[i],
+                    deviceVolumePending(device.host, 5, 301 + i * 2));
+            views.setContentDescription(minus[i], I18n.t(this, "减小音量"));
+            views.setContentDescription(plus[i], I18n.t(this, "增大音量"));
+        }
+        views.setTextViewText(R.id.notif_volume_title,
+                count == 0 ? I18n.t(this, "暂无可调设备") : I18n.t(this, "设备音量"));
+        return views;
+    }
+
+    private PendingIntent deviceVolumePending(String host, int delta, int requestCode) {
+        Intent intent = new Intent(this, CastingService.class)
+                .setAction(ACTION_DEVICE_VOLUME)
+                .putExtra(EXTRA_VOLUME_HOST, host)
+                .putExtra(EXTRA_VOLUME_DELTA, delta);
+        return PendingIntent.getService(this, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private boolean notificationAllVolumeEnabled() {
+        return getSharedPreferences("shengqiong", MODE_PRIVATE)
+                .getBoolean(PREF_NOTIFICATION_VOLUME, true)
+                && getSharedPreferences("shengqiong", MODE_PRIVATE)
+                .getBoolean(PREF_NOTIFICATION_VOLUME_ALL, false);
     }
 
     private void updateNotification() {

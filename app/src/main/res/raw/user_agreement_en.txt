@@ -1,0 +1,47 @@
+XiangTou Terms of Service
+
+Version: {{VERSION}}
+
+1. Acceptance
+
+By downloading, installing, or using XiangTou, you confirm that you have read and agree to these terms and the Privacy Policy. If you do not agree, stop installing or using the app.
+
+2. Service
+
+XiangTou is an Android local-network audio casting tool. It sends audio from your phone to compatible audio devices you select, or receives casts from a music app on the same network through DLNA and forwards them to HomePod. XiangTou does not provide online music, video, live streaming, downloads, or other content services, and has no account system.
+
+3. Acceptable use
+
+You must have lawful rights to the network, audio content, and devices you use. You may not use the app to infringe copyright, access others' devices without authorization, interfere with networks, distribute illegal content, or otherwise violate laws or regulations.
+
+4. Compatibility and third-party notice
+
+XiangTou is an independently developed third-party app and is not affiliated with, authorized, sponsored, or endorsed by Apple Inc. Apple, HomePod, and AirPlay are trademarks of Apple Inc. and are used only to describe compatible devices and protocols. XiangTou does not guarantee compatibility with every device, OS version, or network.
+
+5. Intellectual property and open-source license
+
+XiangTou's own code is released under the Apache License 2.0. You may use, copy, modify, merge, publish, distribute, sublicense, and sell the software under that license, provided you retain copyright notices and the third-party notices in LICENSE and NOTICE.
+
+Third-party components such as AndroidLiquidGlassView and pyatv remain under their respective MIT licenses; the Apple ALAC encoder is under the Apache License 2.0. See Settings → Notices and licenses and the LICENSE and NOTICE files in the repository root.
+
+The XiangTou name, app icon, and author identity are not licensed under Apache License 2.0. When distributing modified versions, use a different app name and icon so users do not mistake it for the official build.
+
+6. Privacy
+
+We process information according to the Privacy Policy. Read it before use and grant only the permissions required for the features you use.
+
+7. Disclaimer and limitation of liability
+
+XiangTou is provided “as is”. You are responsible for assessing and backing up against connection failures, playback issues, device issues, or data loss caused by network conditions, device compatibility, system restrictions, Root, or experimental features. To the extent permitted by law, the operator is not liable for indirect losses.
+
+8. Termination
+
+You may stop using the app and uninstall it at any time. If you violate these terms or applicable law, we may stop providing the service or take necessary measures.
+
+9. Changes
+
+When these terms change, we update the version number. Material changes will be announced in the app.
+
+10. Governing law and disputes
+
+These terms are governed by the laws of the People's Republic of China. Disputes should first be resolved through negotiation; if negotiation fails, submit the dispute to a competent people's court where the operator is located.

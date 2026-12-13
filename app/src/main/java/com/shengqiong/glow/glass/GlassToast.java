@@ -10,6 +10,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import com.shengqiong.glow.I18n;
 import com.shengqiong.glow.R;
 
 public final class GlassToast {
@@ -23,10 +24,11 @@ public final class GlassToast {
     }
 
     public static void show(Context context, CharSequence text, boolean longDuration) {
+        CharSequence translated = I18n.t(context, text);
         if (context instanceof Activity) {
             Activity activity = (Activity) context;
             if (!activity.isFinishing()) {
-                showOverlay(activity, text, longDuration);
+                showOverlay(activity, translated, longDuration);
                 return;
             }
         }

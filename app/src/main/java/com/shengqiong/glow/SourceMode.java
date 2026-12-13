@@ -25,10 +25,6 @@ final class SourceMode {
         return mode == INTERNAL || mode == MIC;
     }
 
-    static boolean isShellCapture(int mode) {
-        return mode == SHIZUKU || mode == ROOT;
-    }
-
     static String label(int mode) {
         switch (mode) {
             case INTERNAL:

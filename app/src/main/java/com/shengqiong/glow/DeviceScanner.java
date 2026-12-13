@@ -32,13 +32,6 @@ public final class DeviceScanner {
 
         public Device(String name, String host, int port, String model,
                       String codecs, String encryption, String txtSummary,
-                      boolean groupMember) {
-            this(name, host, port, model, codecs, encryption, txtSummary,
-                    groupMember, false);
-        }
-
-        public Device(String name, String host, int port, String model,
-                      String codecs, String encryption, String txtSummary,
                       boolean groupMember, boolean requiresPassword) {
             this.name = name;
             this.host = host;
@@ -51,17 +44,9 @@ public final class DeviceScanner {
             this.requiresPassword = requiresPassword;
         }
 
-        public boolean supportsPcm() {
-            return codecs == null || codecs.contains("0");
-        }
-
         public String passwordIdentity() {
             return (name == null ? "" : name.trim())
                     + "|" + (model == null ? "" : model.trim());
-        }
-
-        public boolean supportsAlac() {
-            return codecs == null || codecs.contains("1");
         }
 
         private String identityText() {
@@ -116,6 +101,18 @@ public final class DeviceScanner {
             return 19;
         }
 
+        public boolean isAppleTVReceiver() {
+            String m = modelText();
+            return m.startsWith("appletv") || identityText().contains("apple tv");
+        }
+
+        public boolean isMacReceiver() {
+            String m = modelText();
+            return m.startsWith("mac") || m.startsWith("imac")
+                    || m.contains("macbook") || m.contains("mac mini")
+                    || m.contains("mac studio") || m.contains("mac pro");
+        }
+
         public boolean isHomePod() {
             if (isHomePodMini() || isHomePodFirstGeneration() || isHomePodSecondGeneration()) {
                 return true;
@@ -138,21 +135,33 @@ public final class DeviceScanner {
             if (isHomePod()) {
                 return "HomePod";
             }
+            if (isAppleTVReceiver()) {
+                return "Apple TV";
+            }
+            if (isMacReceiver()) {
+                if (m.contains("macbookpro")) {
+                    return "MacBook Pro";
+                }
+                if (m.contains("macbookair")) {
+                    return "MacBook Air";
+                }
+                if (m.contains("imac")) {
+                    return "iMac";
+                }
+                if (m.contains("mac mini") || m.contains("macmini")) {
+                    return "Mac mini";
+                }
+                if (m.contains("mac studio") || m.contains("macstudio")) {
+                    return "Mac Studio";
+                }
+                if (m.contains("mac pro") || m.contains("macpro")) {
+                    return "Mac Pro";
+                }
+                return "Mac";
+            }
             return model == null || model.trim().isEmpty() ? "AirPlay 接收器" : model;
         }
 
-        public boolean allowsPlainAudio() {
-            return encryption == null || encryption.trim().isEmpty() || encryption.contains("0");
-        }
-
-        public boolean requiresEncryption() {
-            return encryption != null && encryption.contains("1");
-        }
-
-        public String shortLabel() {
-            String codec = supportsPcm() ? "L16" : (supportsAlac() ? "ALAC" : "未知编码");
-            return allowsPlainAudio() ? codec : "需加密";
-        }
     }
 
     public interface Callback {
@@ -364,6 +373,8 @@ public final class DeviceScanner {
             case "AppleTV5,3":
                 return "Apple TV HD";
             case "AppleTV6,2":
+            case "AppleTV11,1":
+            case "AppleTV14,1":
                 return "Apple TV 4K";
             default:
                 if (am.isEmpty()) {

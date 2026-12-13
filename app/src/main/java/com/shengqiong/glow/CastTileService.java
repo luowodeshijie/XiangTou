@@ -83,7 +83,7 @@ public final class CastTileService extends TileService {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         List<DeviceScanner.Device> devices = LastCastStore.load(this);
         if (devices.isEmpty()) {
-            toast("先在响投里选择并连接一次 HomePod");
+            toast(I18n.t(this, "先在响投里选择并连接一次 HomePod"));
             return;
         }
 
@@ -122,26 +122,26 @@ public final class CastTileService extends TileService {
         }
         tile.setState(active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         if (Build.VERSION.SDK_INT >= 30) {
-            tile.setStateDescription(active ? "正在投送" : "未投送");
+            tile.setStateDescription(I18n.t(this, active ? "正在投送" : "未投送"));
         }
-        String label = active && devices.isEmpty() ? "响投投送中" : tileLabel(devices);
+        String label = active && devices.isEmpty() ? I18n.t(this, "响投投送中") : tileLabel(devices);
         String subtitle = tileSubtitle(devices);
         tile.setLabel(label);
         tile.setSubtitle(subtitle);
-        tile.setContentDescription(subtitle.isEmpty() ? label : label + "，" + subtitle);
+        tile.setContentDescription(subtitle.isEmpty() ? label : label + ", " + subtitle);
         tile.setIcon(Icon.createWithResource(this, tileIcon(devices)));
         tile.updateTile();
     }
 
     private String tileLabel(List<DeviceScanner.Device> devices) {
         if (devices == null || devices.isEmpty()) {
-            return "响投投送";
+            return I18n.t(this, "响投投送");
         }
         if (devices.size() == 1) {
             return shortModel(devices.get(0));
         }
         if (!allHomePod(devices)) {
-            return "设备 ×" + devices.size();
+            return I18n.t(this, "设备 ×") + devices.size();
         }
         boolean allMini = true;
         boolean allMini2 = true;

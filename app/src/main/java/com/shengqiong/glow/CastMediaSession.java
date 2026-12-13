@@ -232,8 +232,19 @@ final class CastMediaSession {
 
     private void applyVolume(int volume) {
         int value = Math.max(0, Math.min(100, volume));
-        CastCoordinator.get().setVolume(value);
+        if (notificationAllVolumeEnabled()) {
+            CastCoordinator.get().setAllVolumes(value);
+        } else {
+            CastCoordinator.get().setVolume(value);
+        }
         remoteVolume.setCurrentVolume(value);
+    }
+
+    private boolean notificationAllVolumeEnabled() {
+        return appContext.getSharedPreferences("shengqiong", Context.MODE_PRIVATE)
+                .getBoolean(CastingService.PREF_NOTIFICATION_VOLUME, true)
+                && appContext.getSharedPreferences("shengqiong", Context.MODE_PRIVATE)
+                .getBoolean(CastingService.PREF_NOTIFICATION_VOLUME_ALL, false);
     }
 
     private static MediaMetadata metadata(String targetName) {

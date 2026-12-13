@@ -77,6 +77,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private static final String PREF_STEREO_RECOMMEND_ANSWERED = "stereo_recommend_answered";
     private static final String PREF_STEREO_AUTO_KEEP = "stereo_auto_keep";
     private static final String PREF_HOME_STEREO_PAIR_KNOWN = "home_stereo_pair_known";
+    private static final String PREF_HOME_PAIR_SPLIT = "home_pair_split";
     private static final String PREF_FIRST_RUN_GUIDE = "first_run_guide_shown_v1";
     private static final int PAGE_PLAYER = 0;
     private static final int PAGE_HOME = 1;
@@ -165,6 +166,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private boolean casting;
     private List<DeviceScanner.Device> pendingDevices;
     private boolean passwordPromptShowing;
+    private boolean pinPromptShowing;
+    private String pinPromptHost = "";
     private boolean pairingBackoffShowing;
     private volatile boolean passwordRequiredPending;
     private Runnable pendingAction;
@@ -174,6 +177,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private final Diag.Listener diagListener = line -> main.post(() -> appendLog(line));
     private boolean appStarted;
     private boolean privacyDialogShowing;
+    private boolean languageSetupShowing;
     private boolean autoConnectLast;
     private boolean openPlayerFromTile;
     private int volumeKeyConsumedCode;
@@ -214,7 +218,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             showPage(PAGE_PLAYER, false);
         }
 
-        showPrivacyOrStart();
+        maybeShowLanguageSetup(this::showPrivacyOrStart);
     }
 
     @Override
@@ -260,6 +264,35 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         }
         autoConnectLast = false;
         connectSelected();
+    }
+
+    private void maybeShowLanguageSetup(Runnable after) {
+        if (prefs == null || prefs.getBoolean(AppLanguage.PREF_LANGUAGE_SETUP, false)) {
+            after.run();
+            return;
+        }
+        if (languageSetupShowing || isFinishing() || isDestroyed()) {
+            return;
+        }
+        languageSetupShowing = true;
+        int current = AppLanguage.get(this);
+        new GlassDialog.Builder(this, glassBackdrop)
+                .title("选择语言")
+                .message("首次使用请选择应用语言，之后可在「设置」→「语言」中修改。\n\n"
+                        + "Choose your language. You can change it later in Settings.")
+                .items(new String[]{"简体中文", "English", "跟随系统"}, which -> {
+                    languageSetupShowing = false;
+                    int next = which == 1 ? AppLanguage.ENGLISH
+                            : which == 2 ? AppLanguage.SYSTEM : AppLanguage.CHINESE;
+                    AppLanguage.set(this, next);
+                    if (next == current) {
+                        after.run();
+                    } else {
+                        recreate();
+                    }
+                })
+                .cancelable(false)
+                .show();
     }
 
     private void showPrivacyOrStart() {
@@ -423,14 +456,20 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             stereoPairCard.setGlassRadiusDp(22f);
             stereoPairCard.setGlassTint(0xFFFFFFFF,
                     ThemeMode.isDark(this) ? 0.075f : 0.040f);
-            stereoPairCard.setOnClickListener(v -> showAudioPage());
+            stereoPairCard.setOnClickListener(v -> {
+                if (isHomeStereoPairSelected(knownHomeStereoPair())) {
+                    showAudioPage();
+                } else {
+                    toggleHomeStereoPair();
+                }
+            });
             stereoPairCard.setLongClickable(true);
             stereoPairCard.setOnLongClickListener(v -> {
                 splitStereoPair();
                 return true;
             });
             if (stereoPairHint != null) {
-                stereoPairHint.setOnClickListener(v -> splitStereoPair());
+                stereoPairHint.setOnClickListener(v -> toggleHomeStereoPair());
             }
         }
         btnCast = findViewById(R.id.btn_cast);
@@ -646,7 +685,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                         try {
                             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                         } catch (Exception e) {
-                            return "1.6.0";
+                            return "1.8.0";
                         }
                     }
 
@@ -879,8 +918,14 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
 
         name.setText(device.name);
         info.setText(deviceInfoText(device));
-        icon.setImageResource(device.isHomePodMini()
-                ? R.drawable.homepod_mini_glyph : R.drawable.homepod_glyph);
+        if (device.isAppleTVReceiver()) {
+            icon.setImageResource(R.drawable.ic_appletv_glyph);
+        } else if (device.isMacReceiver()) {
+            icon.setImageResource(R.drawable.ic_mac_glyph);
+        } else {
+            icon.setImageResource(device.isHomePodMini()
+                    ? R.drawable.homepod_mini_glyph : R.drawable.homepod_glyph);
+        }
         row.setTag(key);
         restoreSelectionForDevice(device, key);
         boolean chosen = selected.contains(key);
@@ -968,16 +1013,12 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     private String deviceInfoText(DeviceScanner.Device device) {
-        return device.displayModel() + " · " + device.host
-                + (device.groupMember ? " · 立体声成员" : "")
-                + (device.requiresPassword ? " · 需要密码" : "");
+        return I18n.t(this, device.displayModel()) + " · " + device.host
+                + (device.groupMember ? I18n.t(this, " · 立体声成员") : "")
+                + (device.requiresPassword ? I18n.t(this, " · 需要密码") : "");
     }
 
     private void toggleSelect(DeviceScanner.Device device) {
-        if (casting) {
-            GlassToast.show(this, "正在投送，先停止再改设备", false);
-            return;
-        }
         DeviceScanner.Device current = devices.get(deviceKey(device));
         if (current == null) {
             for (DeviceScanner.Device candidate : devices.values()) {
@@ -994,17 +1035,20 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         if (selected.remove(key)) {
 
         } else {
-
             selected.add(key);
         }
         homeStereoPairAnsweredKey = null;
+        syncHomePairLayout();
         persistSelection();
         updateSelectionRows();
         updateCastButton();
+        if (casting) {
+            applyCastingSelection();
+        }
     }
 
     private void updateSelectionRows() {
-        boolean pairVisible = isStereoPairActive();
+        List<DeviceScanner.Device> unitPair = knownHomeStereoPair();
         for (int i = 0; i < deviceList.getChildCount(); i++) {
             View row = deviceList.getChildAt(i);
             Object tag = row.getTag();
@@ -1031,7 +1075,17 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 ((GlassCard) row).setGlassTint(chosen ? getColor(R.color.accent) : 0xFFFFFFFF,
                         chosen ? 0.12f : (ThemeMode.isDark(this) ? 0.075f : 0.040f));
             }
-            row.setVisibility(pairVisible && chosen ? View.GONE : View.VISIBLE);
+            boolean unitMember = false;
+            DeviceScanner.Device rowDevice = tag == null ? null : devices.get(tag.toString());
+            if (rowDevice != null && unitPair != null) {
+                for (DeviceScanner.Device paired : unitPair) {
+                    if (paired.host.equals(rowDevice.host)) {
+                        unitMember = true;
+                        break;
+                    }
+                }
+            }
+            row.setVisibility(unitMember ? View.GONE : View.VISIBLE);
             row.setAlpha(1f);
         }
         updateStereoPairCard();
@@ -1083,29 +1137,29 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         if (stereoPairCard == null) {
             return;
         }
-        if (!isStereoPairActive()) {
+        List<DeviceScanner.Device> pair = knownHomeStereoPair();
+        if (pair == null || pair.size() != 2) {
             stereoPairCard.setVisibility(View.GONE);
             return;
         }
-        DeviceScanner.Device[] pair = channelPair();
-        if (pair == null || pair.length < 2) {
-            stereoPairCard.setVisibility(View.GONE);
-            return;
-        }
-        boolean homePods = pair[0].isHomePod() && pair[1].isHomePod();
+        boolean chosen = isHomeStereoPairSelected(pair);
         if (stereoPairTitle != null) {
-            stereoPairTitle.setText(homePods ? "HomePod 立体声对" : "立体声组合");
+            stereoPairTitle.setText("HomePod 立体声对");
         }
         if (stereoPairInfo != null) {
-            stereoPairInfo.setText(pair[0].name + "（左） · " + pair[1].name + "（右）");
+            stereoPairInfo.setText(pair.get(0).name + I18n.t(this, "（左）") + " · " + pair.get(1).name + I18n.t(this, "（右）"));
         }
         if (stereoPairHint != null) {
-            stereoPairHint.setText("长按拆散");
+            stereoPairHint.setText(chosen ? "已选 · 点按取消" : "未选 · 点按选择");
         }
         if (stereoPairIcon != null) {
             stereoPairIcon.setImageResource(R.drawable.ic_homepod_pair);
             stereoPairIcon.setImageTintList(ColorStateList.valueOf(getColor(R.color.text)));
         }
+        stereoPairCard.setBackgroundResource(chosen
+                ? R.drawable.bg_liquid_tile_selected : R.drawable.bg_liquid_tile);
+        stereoPairCard.setGlassTint(chosen ? getColor(R.color.accent) : 0xFFFFFFFF,
+                chosen ? 0.12f : (ThemeMode.isDark(this) ? 0.075f : 0.040f));
         stereoPairCard.setVisibility(View.VISIBLE);
     }
 
@@ -1143,6 +1197,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             GlassToast.show(this, "先点下面的设备卡片选中它", false);
             return;
         }
+        syncHomePairLayout();
 
         if (shouldAskHomeStereoPair(list)) {
             askHomeStereoPair(list);
@@ -1160,8 +1215,17 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         if (a == null || b == null || !a.isHomePod() || !b.isHomePod()) {
             return false;
         }
-        return a.groupMember || b.groupMember
-                || pairKey(list).equals(prefs.getString(PREF_HOME_STEREO_PAIR_KNOWN, ""));
+        if (a.groupMember || b.groupMember
+                || pairKey(list).equals(prefs.getString(PREF_HOME_STEREO_PAIR_KNOWN, ""))) {
+            return true;
+        }
+        int homePodCount = 0;
+        for (DeviceScanner.Device device : devices.values()) {
+            if (device != null && device.isHomePod()) {
+                homePodCount++;
+            }
+        }
+        return homePodCount == 2;
     }
 
     private String pairKey(List<DeviceScanner.Device> list) {
@@ -1239,6 +1303,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         SharedPreferences.Editor editor = prefs.edit()
                 .putBoolean(PREF_STEREO_RECOMMEND_ANSWERED, true)
                 .putBoolean(PREF_STEREO_AUTO_KEEP, combine)
+                .putBoolean(PREF_HOME_PAIR_SPLIT, !combine)
                 .putString(PREF_HOME_STEREO_PAIR_KNOWN, pairKey(list));
         homeStereoPairAnsweredKey = pairKey(list);
         if (combine) {
@@ -1307,12 +1372,159 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 || (a.equals(right) && b.equals(left));
     }
 
-    private void splitStereoPair() {
-        if (!isStereoPairActive()) {
+    private List<DeviceScanner.Device> knownHomeStereoPair() {
+        if (prefs.getBoolean(PREF_HOME_PAIR_SPLIT, false)) {
+            return null;
+        }
+        String saved = prefs.getString(PREF_HOME_STEREO_PAIR_KNOWN, "");
+        List<DeviceScanner.Device> pair = new ArrayList<>();
+        if (!saved.isEmpty() && saved.contains("|")) {
+            String[] hosts = saved.split("\\|", 2);
+            DeviceScanner.Device a = findDeviceByHost(hosts[0]);
+            DeviceScanner.Device b = findDeviceByHost(hosts.length > 1 ? hosts[1] : "");
+            if (a != null && b != null && a.isHomePod() && b.isHomePod()) {
+                pair.add(a);
+                pair.add(b);
+                return orderHomeStereoPair(pair);
+            }
+        }
+        return null;
+    }
+
+    private DeviceScanner.Device findDeviceByHost(String host) {
+        for (DeviceScanner.Device device : devices.values()) {
+            if (device != null && device.host.equals(host)) {
+                return device;
+            }
+        }
+        return null;
+    }
+
+    private List<DeviceScanner.Device> orderHomeStereoPair(List<DeviceScanner.Device> pair) {
+        String leftHost = prefs.getString("stereo_left_host", "");
+        if (!leftHost.isEmpty() && pair.size() == 2
+                && leftHost.equals(pair.get(1).host)) {
+            List<DeviceScanner.Device> ordered = new ArrayList<>();
+            ordered.add(pair.get(1));
+            ordered.add(pair.get(0));
+            return ordered;
+        }
+        return pair;
+    }
+
+    private boolean isHomeStereoPairSelected(List<DeviceScanner.Device> pair) {
+        if (pair == null || pair.size() != 2) {
+            return false;
+        }
+        return selected.contains(deviceKey(pair.get(0)))
+                && selected.contains(deviceKey(pair.get(1)));
+    }
+
+    private void syncHomePairLayout() {
+        List<DeviceScanner.Device> pair = knownHomeStereoPair();
+        if (pair == null || !isHomeStereoPairSelected(pair)) {
             return;
         }
-        List<DeviceScanner.Device> pair = selectedDevices();
+        if (selected.size() == 2) {
+            saveStereoChannels(pair);
+            prefs.edit().putString(ChannelLayout.PREF_KEY,
+                    ChannelLayout.toPref(ChannelLayout.STEREO)).apply();
+            return;
+        }
+        prefs.edit().putString(ChannelLayout.PREF_KEY,
+                ChannelLayout.toPref(ChannelLayout.CUSTOM)).apply();
+        ChannelLayout.setCustomMode(prefs, pair.get(0).host, ChannelLayout.ROUTE_LEFT);
+        ChannelLayout.setCustomMode(prefs, pair.get(1).host, ChannelLayout.ROUTE_RIGHT);
+        for (DeviceScanner.Device device : selectedDevices()) {
+            if (!device.host.equals(pair.get(0).host)
+                    && !device.host.equals(pair.get(1).host)) {
+                ChannelLayout.setCustomMode(prefs, device.host, ChannelLayout.ROUTE_STEREO);
+            }
+        }
+    }
+
+    private void toggleHomeStereoPair() {
+        List<DeviceScanner.Device> pair = knownHomeStereoPair();
+        if (pair == null) {
+            return;
+        }
+        boolean chosen = isHomeStereoPairSelected(pair);
+        if (chosen) {
+            for (DeviceScanner.Device device : pair) {
+                selected.remove(deviceKey(device));
+            }
+            prefs.edit()
+                    .putString(ChannelLayout.PREF_KEY,
+                            ChannelLayout.toPref(ChannelLayout.MULTI))
+                    .putBoolean(PREF_STEREO_AUTO_KEEP, false)
+                    .apply();
+            GlassToast.show(this, "已取消选择立体声对", false);
+        } else {
+            for (DeviceScanner.Device device : pair) {
+                selected.remove(deviceKey(device));
+            }
+            for (DeviceScanner.Device device : pair) {
+                selected.add(deviceKey(device));
+            }
+            saveStereoChannels(pair);
+            prefs.edit()
+                    .putBoolean(PREF_STEREO_AUTO_KEEP, true)
+                    .putBoolean(PREF_HOME_PAIR_SPLIT, false)
+                    .apply();
+            GlassToast.show(this, "已选择立体声对", false);
+        }
+        homeStereoPairAnsweredKey = null;
+        syncHomePairLayout();
+        updateSelectionRows();
+        updateCastButton();
+        persistSelection();
+        if (casting) {
+            applyCastingSelection();
+        }
+        if (audioPage != null) {
+            audioPage.refresh(channelPair());
+        }
+    }
+
+    private void applyCastingSelection() {
+        if (!casting) {
+            return;
+        }
+        List<DeviceScanner.Device> list = selectedDevices();
+        if (list.isEmpty()) {
+            stopCasting();
+            return;
+        }
+        int layout = currentChannelLayout();
+        if (layout == ChannelLayout.STEREO
+                && (list.size() != 2 || !matchesSavedStereoPair(list))) {
+            layout = ChannelLayout.MULTI;
+            prefs.edit().putString(ChannelLayout.PREF_KEY,
+                    ChannelLayout.toPref(ChannelLayout.MULTI)).apply();
+        }
+        boolean swap = false;
+        if (layout == ChannelLayout.STEREO) {
+            DeviceScanner.Device[] pair = channelPair();
+            if (pair != null) {
+                list = Arrays.asList(pair);
+            }
+        }
+        boolean updated = CastCoordinator.get().updateDevices(list, layout,
+                prefs.getInt(ChannelLayout.PREF_STEREO_DELAY_MS, 0), swap);
+        if (!updated) {
+            GlassToast.show(this, "正在建立投送，稍后再调整设备", false);
+        }
+    }
+
+    private void splitStereoPair() {
+        List<DeviceScanner.Device> pair = knownHomeStereoPair();
+        if (pair == null || !isHomeStereoPairSelected(pair)) {
+            return;
+        }
         rememberHomePair(pair);
+        for (DeviceScanner.Device device : pair) {
+            selected.remove(deviceKey(device));
+        }
         boolean wasCasting = casting;
         if (wasCasting) {
             stopCasting();
@@ -1321,9 +1533,10 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 .putString(ChannelLayout.PREF_KEY, ChannelLayout.toPref(ChannelLayout.MULTI))
                 .putBoolean(PREF_STEREO_AUTO_KEEP, false)
                 .putBoolean(PREF_STEREO_RECOMMEND_ANSWERED, true)
+                .putBoolean(PREF_HOME_PAIR_SPLIT, true)
                 .apply();
         homeStereoPairAnsweredKey = null;
-        Diag.log("stereo", "已拆散组合，清除本次选择已回答状态");
+        Diag.log("stereo", "已拆散立体声组合");
         clearStereoChannels();
         updateSelectionRows();
         updateCastButton();
@@ -1333,6 +1546,70 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         GlassToast.show(this, wasCasting
                 ? "已拆散组合，投送已停止；下次选择这两台会再次询问是否组合"
                 : "已拆散组合，下次选择这两台会再次询问是否组合", false);
+    }
+
+    @Override
+    public void onPinCodeRequired(String deviceName, String host) {
+        Diag.log("pin", "设备请求验证码 " + deviceName + " (" + host + ")");
+        main.post(() -> showPinCodeDialog(deviceName, host));
+    }
+
+    private void showPinCodeDialog(String deviceName, String host) {
+        if (pinPromptShowing && host.equals(pinPromptHost)) {
+            return;
+        }
+        pinPromptShowing = true;
+        pinPromptHost = host;
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setHint("请输入 4 位验证码");
+        input.setTextSize(18);
+        input.setTextColor(getColor(R.color.text));
+        input.setHintTextColor(getColor(R.color.muted));
+        input.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable inputBg = new GradientDrawable();
+        boolean dark = ThemeMode.isDark(this);
+        inputBg.setColor(dark ? 0x1AFFFFFF : 0x14000000);
+        inputBg.setCornerRadius(dp(12));
+        inputBg.setStroke(dp(1), dark ? 0x33FFFFFF : 0x1F000000);
+        input.setBackground(inputBg);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        new GlassDialog.Builder(this, glassBackdrop)
+                .title("输入验证码")
+                .message(deviceName + " 正在等待配对。\n\n"
+                        + "请查看 Apple TV / Mac 屏幕上显示的 4 位验证码并输入。"
+                        + "验证码只用于本次连接，不会保存。")
+                .content(box)
+                .cancelable(false)
+                .positive("连接", () -> {
+                    String code = input.getText().toString().trim();
+                    if (code.isEmpty()) {
+                        GlassToast.show(this, "请输入验证码", true);
+                        return;
+                    }
+                    pinPromptShowing = false;
+                    CastCoordinator.get().supplyPin(host, code);
+                })
+                .negative("取消", () -> {
+                    pinPromptShowing = false;
+                    CastCoordinator.get().supplyPin(host, null);
+                })
+                .show();
+        input.requestFocus();
+        input.postDelayed(() -> {
+            InputMethodManager imm =
+                    (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+            }
+        }, 180);
     }
 
     private void showPasswordDialog(DeviceScanner.Device device,
@@ -1480,6 +1757,16 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         if (devices == null || devices.isEmpty()) {
             return;
         }
+        if (prefs.getBoolean(CastCoordinator.PREF_VOLUME_MEMORY, false)
+                && devices.size() == 2) {
+            String rememberedLeft = prefs.getString("stereo_left_host", "");
+            if (!rememberedLeft.isEmpty() && rememberedLeft.equals(devices.get(1).host)) {
+                DeviceScanner.Device first = devices.get(0);
+                devices.set(0, devices.get(1));
+                devices.set(1, first);
+            }
+        }
+        syncHomePairLayout();
         if (maybeRecommendStereo(devices)) {
             return;
         }

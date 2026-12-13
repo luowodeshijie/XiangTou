@@ -152,6 +152,39 @@ object MediaRemote {
         )
     }
 
+    fun setVolume(volume01: Float, deviceUid: String): ByteArray {
+        val inner = Proto()
+            .fixed32(1, volume01.coerceIn(0f, 1f))
+        if (deviceUid.isNotBlank()) inner.text(2, deviceUid)
+        val message = Proto()
+            .number(1, 51L)
+            .block(55, inner.bytes())
+            .bytes()
+        return BplistWriter.write(
+            linkedMapOf(
+                "params" to linkedMapOf(
+                    "data" to Proto.lengthPrefix(message),
+                ),
+            ),
+        )
+    }
+
+    fun getVolume(deviceUid: String): ByteArray {
+        val inner = Proto()
+        if (deviceUid.isNotBlank()) inner.text(1, deviceUid)
+        val message = Proto()
+            .number(1, 49L)
+            .block(53, inner.bytes())
+            .bytes()
+        return BplistWriter.write(
+            linkedMapOf(
+                "params" to linkedMapOf(
+                    "data" to Proto.lengthPrefix(message),
+                ),
+            ),
+        )
+    }
+
     fun clientUpdatesConfig(): ByteArray {
         val inner = Proto()
             .number(1, 0L)
@@ -231,6 +264,16 @@ object MediaRemote {
             tag(field, 2)
             rawVarint(value.size.toLong())
             out.write(value)
+            return this
+        }
+
+        fun fixed32(field: Int, value: Float): Proto {
+            tag(field, 5)
+            out.write(
+                java.nio.ByteBuffer.allocate(4)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    .putInt(value.toBits())
+                    .array())
             return this
         }
 

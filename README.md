@@ -6,15 +6,15 @@
 
 <p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a></p>
 
-<p align="center"><strong>安卓与苹果 HomePod 之间，从此再无生态壁垒。</strong></p>
+<p align="center"><strong>安卓与苹果 AirPlay 2 接收端之间，从此再无生态壁垒。</strong></p>
 
-把 Android 手机里的声音，投送到同一 Wi-Fi 下的 HomePod 与 HomePod mini。  
+把 Android 手机里的声音，投送到同一 Wi-Fi 下的 HomePod、HomePod mini、Apple TV 与 Mac。  
 **免费 · 无广告 · 无账号 · 局域网音频传输。**  
 **声音光晕 · 完整的 Siri 控制 · 专辑、歌曲与封面同 Apple 同步。**
 
-[下载最新版](https://github.com/luowodeshijie/XiangTou/releases/download/v1.7.1/XiangTou-1.7.1.apk) · [功能](#功能) · [从源码构建](#构建)
+[下载最新版](https://github.com/luowodeshijie/XiangTou/releases/latest) · [功能](#功能) · [从源码构建](#构建)
 
-> 本仓库是响投 1.7.1 的 Apache-2.0 源码发行，包含完整业务代码、AirPlay 2 与标准 DLNA 接收实现、资源与本地构建脚本。开源构建使用包名 `com.shengqiong.glow.oss`，应用显示名称为「响投」；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。
+> 本仓库是响投 1.8.0 的 Apache-2.0 源码发行，包含完整业务代码、AirPlay 2 与标准 DLNA 接收实现、资源与本地构建脚本。开源构建使用包名 `com.shengqiong.glow.oss`，应用显示名称为「响投」；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。
 
 ## 核心体验
 
@@ -32,7 +32,7 @@
 
 ## 为什么是响投
 
-- **跨生态投送**：Android 无需经过 Apple 设备，直接把音频送到 HomePod / HomePod mini。
+- **跨生态投送**：Android 无需经过 Apple 设备，直接把音频送到 HomePod、HomePod mini、Apple TV 与 Mac 内置 AirPlay 2 接收端。
 - **本地优先**：音频只在手机与局域网内的 HomePod 之间传输，不上传服务器。
 - **不设门槛**：免费、无广告、无账号；源码以 Apache-2.0 开放，可自行构建和修改。
 
@@ -93,7 +93,7 @@
 
 ## 安装
 
-Git 仓库本身不存放已签名 APK；安装包作为 [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/tag/v1.7.1) 附件发布。从源码构建见下一节。
+Git 仓库本身不存放已签名 APK；安装包作为 [GitHub Release](https://github.com/luowodeshijie/XiangTou/releases/latest) 附件发布。从源码构建见下一节。
 
 开源版使用包名 `com.shengqiong.glow.oss`，签名沿用项目发布 JKS；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。同包名但不同签名的 APK 不能互相覆盖安装。
 
@@ -181,7 +181,7 @@ tools/test/                                     协议与音频的本地测试�
 
 ## 当前版本
 
-当前源码版本：`1.7.1`（`versionCode 156`）。
+当前源码版本：`1.8.0`（`versionCode 180`）。
 
 ## 许可证
 

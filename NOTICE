@@ -4,7 +4,7 @@
 
 响投（XiangTou）Copyright 2026
 
-应用版本：1.6.0（versionCode 115）
+应用版本：1.8.0（versionCode 180）
 
 # 开源发行说明
 
@@ -24,7 +24,7 @@
 - AirPlay 2 会话、配对、加密与音频打包代码位于 `app/src/main/java/com/shengqiong/glow/airplay/`，按本应用的会话模型组织，不再以 `third_party` 目录或外部工程形式引用。
 - MRP 消息编码与发送编排为本工程独立实现，只保留 HomePod 兼容所需的协议字段、消息类型与字节行为。
 - Kotlin 标准库（`tools/lib/kotlin-stdlib.jar`）使用 Apache License 2.0，版权归 JetBrains s.r.o.。
-- Shizuku API（`tools/lib/shizuku/`）使用 Apache License 2.0，版权归 RikkaApps。`shizuku-annotation-1.7.1.jar` 中包含的 AndroidX Annotation 同样使用 Apache License 2.0；该注解包仅用于编译，不进入 APK。
+- Shizuku API（`tools/lib/shizuku/`）使用 Apache License 2.0，版权归 RikkaApps。`shizuku-annotation.jar` 中包含的 AndroidX Annotation 同样使用 Apache License 2.0；该注解包仅用于编译，不进入 APK。
 
 - 本工程的应用图标与设备图标为项目自有的图形资源（矢量 XML 与 PNG/WebP），不使用 Apple 官方产品照片、Apple 标志或经 Apple 授权的产品图片；HomePod 名称仅用于说明兼容设备。图标文件的版权随本仓库按 Apache License 2.0 分发，但不授予「响投 / XiangTou」商标或品牌许可；修改版请使用不同的应用名称和图标。
 - Apple、HomePod、AirPlay 是 Apple Inc. 的商标。本工程仅在说明兼容性时使用这些名称，不代表 Apple 授权、赞助或认可本项目。
