@@ -56,6 +56,7 @@ final class ReceiverSession {
     private volatile StartGate startGate;
     private volatile int initialVolumePercent = -1;
     private volatile int desiredVolumePercent = 100;
+    private volatile long lastLocalVolumeAt;
     private volatile boolean muted;
     private volatile String metaTitle;
     private volatile String metaArtist;
@@ -67,6 +68,7 @@ final class ReceiverSession {
     private volatile boolean multiSelectAirPlay = true;
     private volatile boolean groupContainsGroupLeader = false;
     private volatile boolean dmapMetadataEnabled = true;
+    private volatile boolean dmapArtworkEnabled = false;
     private volatile String groupUuid = "";
     private volatile List<String> peerAddresses = Collections.emptyList();
     private volatile long ssrc = -1L;
@@ -109,7 +111,6 @@ final class ReceiverSession {
         String stored = AirPlayPairingStore.getCredentials(
                 appContext, device.host, identity);
 
-
         if (!stored.isEmpty()) {
             try {
                 Diag.log("ap2", device.name + " 复用已保存的 HAP 配对凭据");
@@ -145,7 +146,6 @@ final class ReceiverSession {
         }
 
         if (effectiveRequiresPassword) {
-
 
             Diag.log("ap2", device.name
                     + " 正常配对，AirPlay 密码作为 HAP PIN");
@@ -247,7 +247,6 @@ final class ReceiverSession {
                 AirPlayPasswordStore.setPasswordRequired(appContext, device.host,
                         device.passwordIdentity(), probed);
                 if (justEnabled) {
-
 
                     AirPlayPasswordStore.clear(appContext, device.host,
                             device.passwordIdentity());
@@ -383,6 +382,10 @@ final class ReceiverSession {
         dmapMetadataEnabled = enabled;
     }
 
+    void setDmapArtworkEnabled(boolean enabled) {
+        dmapArtworkEnabled = enabled;
+    }
+
     void setGroupUuid(String uuid) {
         groupUuid = uuid == null ? "" : uuid;
     }
@@ -485,6 +488,16 @@ final class ReceiverSession {
 
     private void stream() {
         try {
+            long groupStart = CastCoordinator.get().groupStartElapsed();
+            if (groupStart > 0L) {
+                long lateMs = android.os.SystemClock.elapsedRealtime() - groupStart;
+                if (lateMs > 150L) {
+                    int frames = (int) Math.min(lateMs * SAMPLE_RATE / 1000L, 44100 * 60);
+                    ring.dropOldestFrames(frames);
+                    Diag.log("ap2", device.name + " 落后 " + lateMs
+                            + "ms，已丢弃旧音频并对齐当前进度");
+                }
+            }
             Function0<Unit> onStreaming = () -> {
 
                 Diag.log("ap2", "已经开始向 " + device.name + " 发送音频");
@@ -522,11 +535,17 @@ final class ReceiverSession {
             s.setMultiSelectAirPlay(multiSelectAirPlay);
             s.setGroupContainsGroupLeader(groupContainsGroupLeader);
             s.setDmapMetadataEnabled(dmapMetadataEnabled);
+            s.setDmapArtworkEnabled(dmapArtworkEnabled);
             s.setSenderSupportsRelay(device.isHomePod());
             audio = s;
             s.setSyncOffsetMs(syncOffsetMs);
             s.setVolumeListener(db -> {
                 int pct = Math.max(0, Math.min(100, Math.round((db + 30f) / 0.3f)));
+                if (System.currentTimeMillis() - lastLocalVolumeAt < 1500L
+                        && Math.abs(pct - desiredVolumePercent) > 2) {
+                    Diag.log("ap2", device.name + " 忽略音量回显 " + pct + "%");
+                    return kotlin.Unit.INSTANCE;
+                }
                 desiredVolumePercent = pct;
                 if (!muted) {
                     listener.onVolume(this, pct);
@@ -569,7 +588,12 @@ final class ReceiverSession {
         return percent <= 0 ? -144f : (-30f + percent * 0.3f);
     }
 
+    int volumePercent() {
+        return desiredVolumePercent;
+    }
+
     void setVolumePercent(int percent) {
+        lastLocalVolumeAt = System.currentTimeMillis();
         desiredVolumePercent = Math.max(0, Math.min(100, percent));
         if (!muted) {
             applyVolume(desiredVolumePercent);
@@ -586,6 +610,20 @@ final class ReceiverSession {
             s.setVolumeDb(db);
         } catch (Exception e) {
             Diag.log("ap2", "设置音量失败: " + e.getMessage());
+        }
+    }
+
+    void pause() {
+        AirPlaySession s = audio;
+        if (s != null) {
+            s.requestPause();
+        }
+    }
+
+    void resume() {
+        AirPlaySession s = audio;
+        if (s != null) {
+            s.requestResume();
         }
     }
 
@@ -618,7 +656,6 @@ final class ReceiverSession {
 
     private static final class RingSource implements AirPlaySession.PcmSource {
 
-
         private static final int ULTRA_HIGH_WATER_FRAMES = 44100 * 400 / 1000;
         private static final int ULTRA_LOW_WATER_FRAMES = 44100 * 200 / 1000;
         private final AudioBuffer ring;
@@ -633,7 +670,6 @@ final class ReceiverSession {
         @Override
         public short[] nextInterleaved() {
             if (ultraMode) {
-
 
                 int queued = ring.audioFrames();
                 if (queued > ULTRA_HIGH_WATER_FRAMES) {

@@ -14,7 +14,7 @@
 
 [下载最新版](https://github.com/luowodeshijie/XiangTou/releases/latest) · [功能](#功能) · [从源码构建](#构建)
 
-> 本仓库是响投 1.8.0 的 Apache-2.0 源码发行，包含完整业务代码、AirPlay 2 与标准 DLNA 接收实现、资源与本地构建脚本。开源构建使用包名 `com.shengqiong.glow.oss`，应用显示名称为「响投」；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。
+> 本仓库是响投 1.9.0 的 Apache-2.0 源码发行，包含完整业务代码、AirPlay 2 与标准 DLNA 接收实现、资源与本地构建脚本。开源构建使用包名 `com.shengqiong.glow.oss`，应用显示名称为「响投」；它不会覆盖包名为 `com.shengqiong.glow` 的其他版本。
 
 ## 核心体验
 
@@ -62,8 +62,8 @@
 - 在支持的 Apple 设备与系统版本上，可通过 Siri / 嘿 Siri、Apple Watch 与「家庭」App 查看封面、歌名并控制播放。
 - 声音光晕随封面色彩与节奏变化；关闭光晕后仍发送歌名与作者。
 - 播放页进度条可拖动，线性平滑。
-- 主音量、每台独立音量、通知栏音量、手机音量键均可调节。
-- 主从音量支持同步、固定差值、按比例三种模式。
+- 总音量默认跟随最高那台设备，其余设备按同一比例缩放；也可选同步、固定差值、按比例或单独调节。
+- 每台设备音量、通知栏音量、手机音量键均可调节。
 
 ### 为长时间投送准备
 
@@ -71,6 +71,13 @@
 - 运行日志、协议日志与诊断 ZIP 导出；日志默认关闭，仅保存在本机。
 - 深色 / 浅色模式，切换后保留已选设备。
 - 液态玻璃界面；支持 ColorOS 控制中心磁贴，点击即连。
+- 4×2 主屏幕小组件：显示投送状态、设备与音量，可直接开始上次投送、停止或调节音量。
+- 第三方直通：音乐 App 可通过本机 HTTP 接口把 PCM 直接送入投送管线，不占用麦克风或录屏权限。
+
+### 开发者接口
+
+- 统一的选项清单与读写接口：`GET/POST /v1/options`，稳定 ID 见 [docs/FEATURES.md](docs/FEATURES.md)。
+- 直通音频、元数据、状态与遥控事件协议见 [docs/THIRD_PARTY_AUDIO_API.md](docs/THIRD_PARTY_AUDIO_API.md)。
 
 ### DLNA 投送
 
@@ -152,6 +159,8 @@ KOTLINC=/path/to/kotlinc ./tools/test/run_protocol_smoke.sh
 app/src/main/java/com/shengqiong/glow/          应用业务、UI、设备发现、音频管线
 app/src/main/java/com/shengqiong/glow/airplay/  AirPlay 2 会话、配对、加密、RTP/ALAC
 app/src/main/java/com/shengqiong/glow/Dlna*.java  DLNA 接收端、解码与桥接
+app/src/main/java/com/shengqiong/glow/direct/   第三方直通 HTTP 接口与 PCM 桥接
+app/src/main/java/com/shengqiong/glow/options/  功能选项清单与统一读写
 app/src/main/cpp/                               ALAC JNI 与 Apple ALAC 编码器
 app/src/main/res/                               布局、图标、字体、法律文本
 licenses/NotoSansSC-OFL.txt                     Noto Sans SC 字体许可证
@@ -161,6 +170,8 @@ TRADEMARK.md                                    名称、图标与下游版本�
 tools/build_apk.sh                              无 Gradle APK 构建
 tools/build_native.sh                           NDK 原生库构建
 tools/test/                                     协议与音频的本地测试脚本
+docs/FEATURES.md                                功能与选项清单
+docs/THIRD_PARTY_AUDIO_API.md                   第三方直通音频接口
 ```
 
 ## 协议实现说明
@@ -181,7 +192,7 @@ tools/test/                                     协议与音频的本地测试�
 
 ## 当前版本
 
-当前源码版本：`1.8.0`（`versionCode 180`）。
+当前源码版本：`1.9.0`（`versionCode 190`）。
 
 ## 许可证
 

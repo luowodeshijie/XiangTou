@@ -4,7 +4,6 @@ import java.security.MessageDigest
 import java.util.Base64
 import kotlin.random.Random
 
-
 internal object HttpAuth {
 
     fun build(requestLine: String, challenge: String, password: String): String? {

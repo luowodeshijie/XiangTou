@@ -49,7 +49,6 @@ public final class AirPlayPasswordStore {
         editor.apply();
     }
 
-
     public static boolean wasPasswordRequired(Context context, String host, String identity) {
         if (context == null || host == null || host.isEmpty()) {
             return false;

@@ -4,9 +4,12 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.projection.MediaProjection;
 import android.media.session.PlaybackState;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 
 import com.shengqiong.glow.airplay.AirPlaySession;
+import com.shengqiong.glow.direct.DirectAudioBridge;
 import com.shengqiong.glow.airplay.ProtocolLog;
 
 import java.util.ArrayList;
@@ -24,7 +27,9 @@ public final class CastCoordinator {
     public static final int VOLUME_LINK_SYNC = 0;
     public static final int VOLUME_LINK_OFFSET = 1;
     public static final int VOLUME_LINK_RATIO = 2;
-    public static final int VOLUME_LINK_INDEPENDENT = 3;
+    public static final int VOLUME_LINK_AVERAGE = 3;
+    public static final int VOLUME_LINK_INDEPENDENT = 4;
+    public static final int DEFAULT_VOLUME_LINK = VOLUME_LINK_AVERAGE;
     public static final String PREF_VOLUME_LINK_MODE = "volume_link_mode";
     public static final String PREF_VOLUME_MEMORY = "volume_memory_enabled";
     private static final String PREF_VOLUME_MEMORY_MASTER = "volume_memory_master";
@@ -75,6 +80,10 @@ public final class CastCoordinator {
 
     private volatile List<ReceiverSession> sessions = Collections.emptyList();
     private volatile List<AudioBuffer> rings = Collections.emptyList();
+    private volatile boolean readyForPlayback;
+    private volatile long groupStartAtElapsed;
+    private final java.util.Set<String> streamingHosts =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile AudioPipeline bus;
     private volatile AudioSource capture;
     private volatile DlnaRenderer dlnaRenderer;
@@ -118,9 +127,11 @@ public final class CastCoordinator {
     private volatile int initialVolume = -1;
     private volatile int volumePercent = 70;
     private final Map<String, Integer> deviceVolumes = new ConcurrentHashMap<>();
+    private final Map<String, Float> averageRatios = new ConcurrentHashMap<>();
+    private volatile long lastProgrammaticVolumeAt;
     private final Map<String, Integer> volumeOffsets = new ConcurrentHashMap<>();
     private final Map<String, Float> volumeRatios = new ConcurrentHashMap<>();
-    private volatile int volumeLinkMode = 0;
+    private volatile int volumeLinkMode = DEFAULT_VOLUME_LINK;
     private volatile Context appContext;
     private volatile boolean glowEnabled = true;
     private volatile GlowPublisher glowController;
@@ -161,6 +172,10 @@ public final class CastCoordinator {
         }
         applySyncOffsets();
         Diag.log("audio", "多设备自动同步补偿" + (enabled ? "已开启" : "已关闭"));
+        if (enabled && active && !isStarting()) {
+            Diag.log("cast", "自动同步补偿：快速断开并重连设备");
+            restartNow();
+        }
     }
 
     public String syncStatus() {
@@ -200,10 +215,10 @@ public final class CastCoordinator {
         }
         StartRequest request = lastRequest;
         if (request != null) {
-            if (request.rootAudio || request.shizukuAudio) {
+            if (request.source.rootAudio || request.source.shizukuAudio) {
                 return 45;
             }
-            if (request.internalAudio) {
+            if (request.source.internalAudio) {
                 return 60;
             }
             return 20;
@@ -243,9 +258,8 @@ public final class CastCoordinator {
         StartRequest request = lastRequest;
         if (request != null) {
             lastRequest = new StartRequest(request.context, request.devices,
-                    request.internalAudio, request.rootAudio, request.shizukuAudio,
-                    request.projection, frames, request.channelLayout,
-                    request.channelDelayMs, request.swapStereo, request.dlnaAudio);
+                    request.source, request.projection, frames, request.channelLayout,
+                    request.channelDelayMs, request.swapStereo);
         }
         for (AudioBuffer ring : rings) {
             ring.setDelayFrames(frames);
@@ -262,9 +276,8 @@ public final class CastCoordinator {
         StartRequest request = lastRequest;
         if (request != null) {
             lastRequest = new StartRequest(request.context, request.devices,
-                    request.internalAudio, request.rootAudio, request.shizukuAudio,
-                    request.projection, request.latency, request.channelLayout,
-                    value, request.swapStereo, request.dlnaAudio);
+                    request.source, request.projection, request.latency,
+                    request.channelLayout, value, request.swapStereo);
         }
         AudioPipeline pipeline = bus;
         if (pipeline != null) {
@@ -329,7 +342,12 @@ public final class CastCoordinator {
 
     private boolean dlnaSession() {
         StartRequest request = lastRequest;
-        return request != null && request.dlnaAudio;
+        return request != null && request.source.dlnaAudio;
+    }
+
+    private boolean directSession() {
+        StartRequest request = lastRequest;
+        return request != null && request.source.directAudio;
     }
 
     private boolean dlnaSource() {
@@ -358,6 +376,12 @@ public final class CastCoordinator {
     }
 
     public long metaDurationMs() {
+        if (directSession()) {
+            long value = DirectAudioBridge.durationMs();
+            if (value > 0L) {
+                return value;
+            }
+        }
         if (dlnaSource()) {
             long value = DlnaBridge.duration();
             if (value > 0L) {
@@ -368,6 +392,9 @@ public final class CastCoordinator {
     }
 
     public long metaPositionMs() {
+        if (directSession()) {
+            return Math.max(0L, DirectAudioBridge.positionMs());
+        }
         if (dlnaSource()) {
             return Math.max(0L, DlnaBridge.position());
         }
@@ -375,6 +402,9 @@ public final class CastCoordinator {
     }
 
     public boolean isSourcePlaying() {
+        if (directSession()) {
+            return DirectAudioBridge.playing();
+        }
         if (dlnaSource()) {
             return DlnaBridge.playing();
         }
@@ -387,6 +417,9 @@ public final class CastCoordinator {
     }
 
     public boolean hasSourceController() {
+        if (directSession()) {
+            return DirectAudioBridge.streaming();
+        }
         if (dlnaSource()) {
             return true;
         }
@@ -395,6 +428,10 @@ public final class CastCoordinator {
     }
 
     public boolean skipToPrevious() {
+        if (directSession()) {
+            DirectAudioBridge.postEvent("previous", 0L);
+            return true;
+        }
         GlowPublisher c = glowController;
         if (c == null || !c.skipToPrevious()) {
             return false;
@@ -404,6 +441,10 @@ public final class CastCoordinator {
     }
 
     public boolean skipToNext() {
+        if (directSession()) {
+            DirectAudioBridge.postEvent("next", 0L);
+            return true;
+        }
         GlowPublisher c = glowController;
         if (c == null || !c.skipToNext()) {
             return false;
@@ -413,6 +454,19 @@ public final class CastCoordinator {
     }
 
     public boolean togglePlayPause() {
+        if (directSession()) {
+            boolean playing = DirectAudioBridge.playing();
+            DirectAudioBridge.postEvent("toggle", 0L);
+            DirectAudioBridge.setClientState(!playing,
+                    metaPositionMs(), metaDurationMs());
+            if (playing) {
+                pauseReceivers();
+            } else {
+                resumeReceivers();
+            }
+            flushAudioForControl();
+            return true;
+        }
         if (dlnaSource()) {
             DlnaBridge.togglePause();
             pushDlnaProgress();
@@ -422,13 +476,22 @@ public final class CastCoordinator {
         if (c == null || !c.togglePlayPause()) {
             return false;
         }
-        if (!c.isPlaying()) {
+        if (c.isPlaying()) {
+            resumeReceivers();
+        } else {
+            pauseReceivers();
             flushAudioForControl();
         }
         return true;
     }
 
     public boolean playSource() {
+        if (directSession()) {
+            DirectAudioBridge.postEvent("play", 0L);
+            DirectAudioBridge.setClientState(true, metaPositionMs(), metaDurationMs());
+            resumeReceivers();
+            return true;
+        }
         if (dlnaSource()) {
             if (!DlnaBridge.playing()) {
                 DlnaBridge.togglePause();
@@ -437,14 +500,23 @@ public final class CastCoordinator {
             return true;
         }
         GlowPublisher c = glowController;
-        if (c == null || !c.play()) {
+        if (c == null) {
             return false;
         }
+        boolean played = c.play();
+        resumeReceivers();
         flushAudioForControl();
-        return true;
+        return played;
     }
 
     public boolean pauseSource() {
+        if (directSession()) {
+            DirectAudioBridge.postEvent("pause", 0L);
+            DirectAudioBridge.setClientState(false, metaPositionMs(), metaDurationMs());
+            pauseReceivers();
+            flushAudioForControl();
+            return true;
+        }
         if (dlnaSource()) {
             if (DlnaBridge.playing()) {
                 DlnaBridge.togglePause();
@@ -453,14 +525,22 @@ public final class CastCoordinator {
             return true;
         }
         GlowPublisher c = glowController;
-        if (c == null || !c.pause()) {
+        if (c == null) {
             return false;
         }
+        boolean pausedNow = c.pause();
+        pauseReceivers();
         flushAudioForControl();
-        return true;
+        return pausedNow;
     }
 
     public boolean seekSource(long positionMs) {
+        if (directSession()) {
+            DirectAudioBridge.postEvent("seek", Math.max(0L, positionMs));
+            DirectAudioBridge.setClientState(DirectAudioBridge.playing(),
+                    Math.max(0L, positionMs), metaDurationMs());
+            return true;
+        }
         if (dlnaSource()) {
             DlnaBridge.seek(positionMs);
             pushDlnaProgress(positionMs);
@@ -475,6 +555,10 @@ public final class CastCoordinator {
     }
 
     public boolean skipSource(long deltaMs) {
+        if (directSession()) {
+            DirectAudioBridge.postEvent("seekBy", deltaMs);
+            return true;
+        }
         GlowPublisher c = glowController;
         if (c == null || !c.skipBy(deltaMs)) {
             return false;
@@ -526,6 +610,18 @@ public final class CastCoordinator {
         }
         Diag.log("siri", "HomePod 遥控命令 " + command
                 + " valueMs=" + valueMs + " -> " + (ok ? "已执行" : "未执行"));
+    }
+
+    private void pauseReceivers() {
+        for (ReceiverSession s : sessions) {
+            s.pause();
+        }
+    }
+
+    private void resumeReceivers() {
+        for (ReceiverSession s : sessions) {
+            s.resume();
+        }
     }
 
     private void flushAudioForControl() {
@@ -595,7 +691,15 @@ public final class CastCoordinator {
                       boolean rootAudio, boolean shizukuAudio, MediaProjection projection,
                       int latencyFrames, int channelLayout, int channelDelayMs,
                       boolean swapStereo, boolean dlnaAudio) {
-        if (devices == null || devices.isEmpty()) {
+        start(context, devices, SourceSpec.legacy(internalAudio, rootAudio,
+                shizukuAudio, dlnaAudio), projection, latencyFrames, channelLayout,
+                channelDelayMs, swapStereo);
+    }
+
+    public void start(Context context, List<DeviceScanner.Device> devices,
+                      SourceSpec source, MediaProjection projection, int latencyFrames,
+                      int channelLayout, int channelDelayMs, boolean swapStereo) {
+        if (devices == null || devices.isEmpty() || source == null) {
             return;
         }
         final boolean perfAtStart = context.getSharedPreferences("shengqiong",
@@ -617,8 +721,11 @@ public final class CastCoordinator {
         livePlaybackDelayFrames = delayFrames;
         liveChannelDelayMs = channelDelay;
         appContext = context.getApplicationContext();
-        volumeLinkMode = appContext.getSharedPreferences("shengqiong", Context.MODE_PRIVATE)
-                .getInt(PREF_VOLUME_LINK_MODE, VOLUME_LINK_SYNC);
+        int storedLink = appContext.getSharedPreferences("shengqiong", Context.MODE_PRIVATE)
+                .getInt(PREF_VOLUME_LINK_MODE, DEFAULT_VOLUME_LINK);
+        volumeLinkMode = storedLink >= VOLUME_LINK_SYNC
+                && storedLink <= VOLUME_LINK_INDEPENDENT
+                ? storedLink : DEFAULT_VOLUME_LINK;
         syncCoordinator.setEnabled(appContext.getSharedPreferences("shengqiong",
                 Context.MODE_PRIVATE).getBoolean(PREF_AUTO_SYNC_COMPENSATION, true));
         syncCoordinator.reset();
@@ -658,6 +765,9 @@ public final class CastCoordinator {
         ultraMode = ultra;
         weakNetworkMode = weak;
         nativeMode = nativeModeAtStart;
+        if (!source.directAudio) {
+            DirectAudioBridge.stop();
+        }
         stopInternal("重新连接");
         if (dacpServer == null) {
             dacpServer = new DacpControlServer(appContext);
@@ -672,6 +782,11 @@ public final class CastCoordinator {
                 || layout == ChannelLayout.CUSTOM) && devices.size() > 1;
         final List<DeviceScanner.Device> targets = new ArrayList<>(devices);
         applyVolumeMemory(targets);
+        for (DeviceScanner.Device device : targets) {
+            deviceVolumes.putIfAbsent(device.host, volumePercent);
+            volumeOffsets.putIfAbsent(device.host, 0);
+            volumeRatios.putIfAbsent(device.host, 1f);
+        }
         channelDelayActive = targets.size() > 1;
         final String groupUuid = !independentMulti
                 ? UUID.randomUUID().toString().toUpperCase(Locale.ROOT) : "";
@@ -683,9 +798,8 @@ public final class CastCoordinator {
             }
         }
         final long groupSsrc = ssrcValue;
-        lastRequest = new StartRequest(appContext, targets, internalAudio, rootAudio,
-                shizukuAudio, projection, delayFrames, layout, channelDelay, swapStereo,
-                dlnaAudio);
+        lastRequest = new StartRequest(appContext, targets, source, projection,
+                delayFrames, layout, channelDelay, swapStereo);
         suspended = false;
         publishedDevices = Collections.unmodifiableList(new ArrayList<>(targets));
         StringBuilder names = new StringBuilder();
@@ -697,19 +811,21 @@ public final class CastCoordinator {
         }
         targetName = names.toString();
         CastingService.refreshVolumeNotification();
+        CastWidgetProvider.refresh(appContext);
         Diag.log("cast", "开始连接 " + targetName + "，设备数=" + targets.size()
                 + "，协议=AirPlay 2，独立会话，源="
-                + (dlnaAudio ? "DLNA"
-                        : shizukuAudio ? "Shizuku/ADB"
-                        : rootAudio ? "Root"
-                        : internalAudio ? "内部音频" : "麦克风")
+                + source.label()
                 + "，额外播放延迟=" + (delayFrames * 1000L / 44100L) + "ms"
                 + "，通道布局=" + ChannelLayout.name(layout)
                 + "，左右时延=" + channelDelay + "ms"
                 + (stereo && swapStereo ? "，左右已交换" : ""));
         active = true;
+        readyForPlayback = false;
+        groupStartAtElapsed = 0L;
+        streamingHosts.clear();
         smoothedLatencyMs = -1;
         CastTileService.refresh(appContext);
+        CastWidgetProvider.refresh(appContext);
         notifyState(true, "正在连接", targetName + " · AirPlay 2 配对中");
 
         new Thread(() -> {
@@ -724,7 +840,8 @@ public final class CastCoordinator {
                     }
                 }
                 AudioPipeline b = new AudioPipeline();
-                if (stereo || panorama || independentMulti || dlnaAudio) {
+                if (stereo || panorama || independentMulti || source.dlnaAudio
+                        || source.directAudio) {
 
                     b.setChannelGuardEnabled(false);
                 }
@@ -769,8 +886,22 @@ public final class CastCoordinator {
                     rs.add(b.addSink(capacity, mode));
                 }
                 rings = rs;
+                if (syncCoordinator.isEnabled() && targets.size() > 1
+                        && (nativeMode || weakNetworkMode)) {
+                    final int baseFrames = livePlaybackDelayFrames;
+                    final long myGen = myGeneration;
+                    int baseMs = baseFrames * 1000 / 44100;
+                    setPlaybackDelayMs(baseMs + 2000);
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        if (generation.get() == myGen) {
+                            setPlaybackDelayMs(baseMs);
+                        }
+                    }, 2000L);
+                    Diag.log("cast", "自动同步补偿：起播时延临时增加 2000ms，2 秒后恢复");
+                }
+                final AudioSource[] deferredCapture = new AudioSource[1];
 
-                if (dlnaAudio && !DlnaBridge.isRunning()) {
+                if (source.dlnaAudio && !DlnaBridge.isRunning()) {
                     long deadline = android.os.SystemClock.elapsedRealtime() + 2000L;
                     while (!DlnaBridge.isRunning()
                             && android.os.SystemClock.elapsedRealtime() < deadline) {
@@ -782,9 +913,9 @@ public final class CastCoordinator {
                         }
                     }
                 }
-                if (dlnaAudio && DlnaBridge.isRunning()) {
+                if (source.dlnaAudio && DlnaBridge.isRunning()) {
                     DlnaBridge.attach(b);
-                } else if (dlnaAudio) {
+                } else if (source.dlnaAudio) {
                     DlnaRenderer renderer = new DlnaRenderer(appContext, b,
                             new DlnaRenderer.Listener() {
                                 @Override
@@ -828,11 +959,13 @@ public final class CastCoordinator {
                             });
                     renderer.start();
                     dlnaRenderer = renderer;
+                } else if (source.directAudio) {
+                    DirectAudioBridge.attach(b);
+                    DirectAudioBridge.start(appContext);
                 } else {
-                    AudioSource cap = new AudioSource(appContext, b, internalAudio,
-                            projection, rootAudio, shizukuAudio);
-                    cap.start();
-                    capture = cap;
+                    deferredCapture[0] = new AudioSource(appContext, b,
+                            source.internalAudio, projection, source.rootAudio,
+                            source.shizukuAudio);
                 }
 
                 List<ReceiverSession> list = new ArrayList<>();
@@ -843,14 +976,21 @@ public final class CastCoordinator {
                             new ReceiverSession.Listener() {
                                 @Override
                                 public void onStreaming(ReceiverSession s) {
+                                    streamingHosts.add(s.device.host);
+                                    if (!sessions.isEmpty()
+                                            && streamingHosts.size() >= sessions.size()) {
+                                        readyForPlayback = true;
+                                    }
                                     notifyState(true, "正在投送",
                                             targetName + (panorama ? " · 全景声独立流"
                                                     : stereo ? " · 立体声独立流"
                                                     : custom ? " · 自定义声道"
                                                     : independentMulti ? " · 独立投送 · 每台完整立体声"
                                                     : " · 独立投送")
-                                                    + (dlnaAudio
+                                                    + (source.dlnaAudio
                                                     ? " · 等待音乐 App 投送"
+                                                    : source.directAudio
+                                                    ? " · 等待第三方直通"
                                                     : " · 在任意 App 播放音乐即可"));
                                 }
 
@@ -865,17 +1005,27 @@ public final class CastCoordinator {
                                     if (s.isMuted() || generation.get() != myGeneration) {
                                         return;
                                     }
+                                    if (volumeLinkMode == VOLUME_LINK_AVERAGE
+                                            && System.currentTimeMillis()
+                                            - lastProgrammaticVolumeAt < 1200L
+                                            && Math.abs(percent - deviceVolumes.getOrDefault(
+                                            s.device.host, percent)) > 2) {
+                                        Diag.log("audio", "忽略音量回显 " + s.device.name
+                                                + " 回报 " + percent + "%");
+                                        return;
+                                    }
                                     deviceVolumes.put(s.device.host, percent);
+                                    if (volumeLinkMode == VOLUME_LINK_AVERAGE
+                                            || volumeLinkMode == VOLUME_LINK_SYNC
+                                            || sessions.size() == 1) {
+                                        volumePercent = reportedMasterVolume();
+                                    }
                                     saveVolumeMemory();
-
-                                    int master = (volumeLinkMode == VOLUME_LINK_SYNC
-                                            || sessions.size() == 1)
-                                            ? reportedMasterVolume() : volumePercent;
-                                    volumePercent = master;
                                     CastingService.refreshVolumeNotification();
+                                    CastWidgetProvider.refresh(appContext);
                                     Callback cb = callback;
                                     if (cb != null) {
-                                        cb.onVolumeReported(s.device.name, master);
+                                        cb.onVolumeReported(s.device.name, volumePercent);
                                     }
                                 }
 
@@ -974,12 +1124,12 @@ public final class CastCoordinator {
                         session.setGroupUuid(groupUuid);
                         session.setSsrc(groupSsrc);
 
-                        boolean dmap = !device.groupMember
-                                && (i == 0 || device.name.contains("(2)"));
+                        boolean dmap = !device.groupMember;
                         if (!dmap) {
                             session.setDmapMetadataEnabled(false);
+                            session.setDmapArtworkEnabled(true);
                         }
-                        Diag.log("cast", "DMAP " + (dmap ? "enabled" : "disabled")
+                        Diag.log("cast", "DMAP " + (dmap ? "enabled" : "artwork-only")
                                 + " for " + device.name
                                 + " (groupMember=" + device.groupMember
                                 + ", index=" + i + ")");
@@ -1023,8 +1173,24 @@ public final class CastCoordinator {
                     notifyEnded("所有设备配对失败，请查看连接日志");
                     return;
                 }
+                if (ready.size() < targets.size()) {
+                    StringBuilder failed = new StringBuilder();
+                    for (ReceiverSession s : list) {
+                        if (ready.contains(s)) {
+                            continue;
+                        }
+                        if (failed.length() > 0) {
+                            failed.append("、");
+                        }
+                        failed.append(s.device.name);
+                    }
+                    stopInternal("等待全部设备连接");
+                    notifyEnded(failed + " 未连接成功，已取消本次投送");
+                    Diag.log("cast", "有设备未连接成功，取消投送: " + failed);
+                    return;
+                }
 
-                if (!dlnaAudio) {
+                if (!source.dlnaAudio) {
                     for (AudioBuffer ring : rs) {
                         ring.resetWithSilence(livePlaybackDelayFrames);
                     }
@@ -1059,12 +1225,17 @@ public final class CastCoordinator {
                             + "，peers=" + peers.size() + "，ssrc=" + groupSsrc);
                 }
 
-                StartGate gate = !independentMulti && ready.size() > 1
+                StartGate gate = ready.size() > 1
                         ? new StartGate(ready.size()) : null;
                 if (gate != null) {
                     for (ReceiverSession s : ready) {
                         s.setStartGate(gate);
                     }
+                }
+                if (gate == null && deferredCapture[0] != null) {
+                    deferredCapture[0].start();
+                    capture = deferredCapture[0];
+                    groupStartAtElapsed = android.os.SystemClock.elapsedRealtime();
                 }
                 for (ReceiverSession s : ready) {
                     int perDevice = deviceVolumes.getOrDefault(s.device.host,
@@ -1078,10 +1249,45 @@ public final class CastCoordinator {
                     s.startStreaming(0L);
                 }
                 if (gate != null) {
-                    boolean allReady = gate.awaitAllReady(8000L);
+                    final boolean[] opened = {false};
+                    Thread hint = null;
+                    if (deferredCapture[0] != null && ready.size() > 1) {
+                        hint = new Thread(() -> {
+                            try {
+                                Thread.sleep(3000L);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                return;
+                            }
+                            if (!opened[0] && generation.get() == myGeneration) {
+                                notifyState(true, "等待设备确认",
+                                        "在设备上点「允许」后会自动同步开始播放");
+                            }
+                        }, "cast-wait-hint");
+                        hint.start();
+                    }
+                    long waitMs = deferredCapture[0] != null ? 90000L : 30000L;
+                    boolean allReady = gate.awaitAllReady(waitMs);
+                    if (generation.get() != myGeneration) {
+                        return;
+                    }
+                    if (!allReady) {
+                        stopInternal("等待设备就绪超时");
+                        notifyEnded("有设备未在时限内连接成功，已取消本次投送");
+                        Diag.log("cast", "闸门等待超时，取消投送");
+                        return;
+                    }
+                    if (deferredCapture[0] != null) {
+                        deferredCapture[0].start();
+                        capture = deferredCapture[0];
+                        Diag.log("cast", "设备就绪，开始采集音频");
+                    }
+                    opened[0] = true;
+                    if (hint != null) {
+                        hint.interrupt();
+                    }
                     long gateLeadMs;
                     if (ultraMode) {
-
 
                         gateLeadMs = allReady ? 500L : 350L;
                     } else if (performanceMode) {
@@ -1095,6 +1301,7 @@ public final class CastCoordinator {
                     }
                     long epoch = ntpNowPlus(gateLeadMs);
                     gate.open(epoch);
+                    groupStartAtElapsed = android.os.SystemClock.elapsedRealtime();
                     Diag.log("cast", "共同开流闸门: ready=" + allReady
                             + "，设备数=" + ready.size()
                             + "，原生=" + nativeMode
@@ -1171,6 +1378,7 @@ public final class CastCoordinator {
         restorePublishedDevices(request);
         active = false;
         CastTileService.refresh(appContext);
+        CastWidgetProvider.refresh(appContext);
         notifyState(false, "已切到系统输出", "HomePod 已暂停，可在控制中心切回");
     }
 
@@ -1194,10 +1402,9 @@ public final class CastCoordinator {
                     Thread.currentThread().interrupt();
                 }
             }
-            start(request.context, request.devices, request.internalAudio,
-                    request.rootAudio, request.shizukuAudio, request.projection,
+            start(request.context, request.devices, request.source, request.projection,
                     request.latency, request.channelLayout, request.channelDelayMs,
-                    request.swapStereo, request.dlnaAudio);
+                    request.swapStereo);
             HomePodRouteProviderService.refresh(request.context);
         }, "cast-resume").start();
     }
@@ -1211,10 +1418,9 @@ public final class CastCoordinator {
         }
         final List<DeviceScanner.Device> targets = new ArrayList<>(devices);
         Diag.log("cast", "投送中更新设备: " + namesOf(targets));
-        new Thread(() -> start(request.context, targets, request.internalAudio,
-                request.rootAudio, request.shizukuAudio, request.projection,
-                request.latency, channelLayout, channelDelayMs, swapStereo,
-                request.dlnaAudio), "cast-device-update").start();
+        new Thread(() -> start(request.context, targets, request.source,
+                request.projection, request.latency, channelLayout, channelDelayMs,
+                swapStereo), "cast-device-update").start();
         return true;
     }
 
@@ -1224,10 +1430,9 @@ public final class CastCoordinator {
             return false;
         }
         Diag.log("cast", "重建 AirPlay 会话，应用当前设备与声道配置");
-        new Thread(() -> start(request.context, request.devices, request.internalAudio,
-                request.rootAudio, request.shizukuAudio, request.projection,
-                request.latency, request.channelLayout, request.channelDelayMs,
-                request.swapStereo, request.dlnaAudio), "cast-restart").start();
+        new Thread(() -> start(request.context, request.devices, request.source,
+                request.projection, request.latency, request.channelLayout,
+                request.channelDelayMs, request.swapStereo), "cast-restart").start();
         return true;
     }
 
@@ -1262,8 +1467,12 @@ public final class CastCoordinator {
         }
         generation.incrementAndGet();
         active = false;
+        readyForPlayback = false;
+        groupStartAtElapsed = 0L;
+        streamingHosts.clear();
         smoothedLatencyMs = -1;
         CastTileService.refresh(appContext);
+        CastWidgetProvider.refresh(appContext);
         focusedHost = null;
         publishedDevices = Collections.emptyList();
 
@@ -1273,6 +1482,11 @@ public final class CastCoordinator {
             new Thread(renderer::stop, "dlna-stop").start();
         }
         DlnaBridge.detach();
+        if ("重新连接".equals(reason)) {
+            DirectAudioBridge.detach();
+        } else {
+            DirectAudioBridge.stop();
+        }
 
         AudioSource cap = capture;
         capture = null;
@@ -1304,7 +1518,7 @@ public final class CastCoordinator {
         }
         rings = Collections.emptyList();
         syncCoordinator.reset();
-        if (!DlnaBridge.hasSource()) {
+        if (!DlnaBridge.hasSource() && !"重新连接".equals(reason)) {
             metaReady = false;
             lastMetaTitle = null;
             lastMetaArtist = null;
@@ -1349,7 +1563,7 @@ public final class CastCoordinator {
     }
 
     private void startGlow() {
-        if (glowController != null || appContext == null) {
+        if (directSession() || glowController != null || appContext == null) {
             return;
         }
         GlowPublisher c = new GlowPublisher(appContext, new GlowPublisher.Sink() {
@@ -1388,6 +1602,9 @@ public final class CastCoordinator {
 
     private void onNowPlaying(String title, String artist, String album, byte[] artworkJpeg,
                               long durationMs, long positionMs) {
+        if (directSession()) {
+            return;
+        }
         metaReady = true;
         lastMetaTitle = title;
         lastMetaArtist = artist;
@@ -1396,6 +1613,22 @@ public final class CastCoordinator {
         lastMetaDurationMs = Math.max(0L, durationMs);
         lastMetaPositionMs = Math.max(0L, positionMs);
         pushMetadata(title, artist, album, metadataArtwork(artworkJpeg), durationMs, positionMs);
+    }
+
+    public void applyDirectMetadata(String title, String artist, String album,
+                                    byte[] artworkJpeg, long durationMs,
+                                    long positionMs) {
+        metaReady = true;
+        lastMetaTitle = title;
+        lastMetaArtist = artist;
+        lastMetaAlbum = album;
+        lastMetaArtwork = artworkJpeg;
+        lastMetaDurationMs = Math.max(0L, durationMs);
+        lastMetaPositionMs = Math.max(0L, positionMs);
+        pushMetadata(title, artist, album, metadataArtwork(artworkJpeg),
+                lastMetaDurationMs, lastMetaPositionMs);
+        pushDlnaProgress(lastMetaPositionMs);
+        CastingService.refreshVolumeNotification();
     }
 
     private void onNowPlayingProgress(long positionMs, long durationMs) {
@@ -1474,6 +1707,24 @@ public final class CastCoordinator {
                         volumePercent <= 0 ? 1f : value / (float) volumePercent);
             }
         }
+        if (volumeLinkMode == VOLUME_LINK_AVERAGE) {
+            int peak = 0;
+            for (DeviceScanner.Device device : targets) {
+                Integer value = deviceVolumes.get(device.host);
+                if (value != null && value > peak) {
+                    peak = value;
+                }
+            }
+            averageRatios.clear();
+            if (peak > 0) {
+                volumePercent = peak;
+                for (DeviceScanner.Device device : targets) {
+                    Integer value = deviceVolumes.get(device.host);
+                    averageRatios.put(device.host,
+                            (value == null ? peak : value) / (float) peak);
+                }
+            }
+        }
         Diag.log("audio", "已恢复音量记忆: " + volumePercent + "%");
     }
 
@@ -1488,7 +1739,7 @@ public final class CastCoordinator {
             return;
         }
         SharedPreferences.Editor editor = preferences.edit()
-                .putInt(PREF_VOLUME_MEMORY_MASTER, volumePercent);
+                .putInt(PREF_VOLUME_MEMORY_MASTER, volumePercent());
         for (Map.Entry<String, Integer> entry : deviceVolumes.entrySet()) {
             String host = entry.getKey();
             Integer value = entry.getValue();
@@ -1514,20 +1765,38 @@ public final class CastCoordinator {
     }
 
     public void setVolume(int percent) {
-        int clamped = Math.max(0, Math.min(100, percent));
+        int target = Math.max(0, Math.min(100, percent));
+        List<ReceiverSession> current = sessions;
         int previous = volumePercent;
-        volumePercent = clamped;
-        if (volumeLinkMode == VOLUME_LINK_INDEPENDENT && sessions.size() > 1) {
-            shiftDeviceVolumes(previous, clamped - previous);
+        if (current.isEmpty()) {
+            volumePercent = target;
+            finishVolumeChange();
+            return;
+        }
+        if (volumeLinkMode == VOLUME_LINK_AVERAGE) {
+            lastProgrammaticVolumeAt = System.currentTimeMillis();
+            if (averageRatios.isEmpty()) {
+                captureAverageRatios();
+            }
+            int[] values = scaledTargetValues(current, target);
+            for (int i = 0; i < current.size(); i++) {
+                ReceiverSession s = current.get(i);
+                deviceVolumes.put(s.device.host, values[i]);
+                s.setVolumePercent(values[i]);
+            }
+            volumePercent = target;
+        } else if (volumeLinkMode == VOLUME_LINK_INDEPENDENT) {
+            volumePercent = target;
+            shiftDeviceVolumes(previous, target - previous);
         } else {
-            for (ReceiverSession s : sessions) {
-                int value = linkedVolume(s.device.host, clamped);
+            volumePercent = target;
+            for (ReceiverSession s : current) {
+                int value = linkedVolume(s.device.host, target);
                 deviceVolumes.put(s.device.host, value);
                 s.setVolumePercent(value);
             }
         }
-        saveVolumeMemory();
-        CastingService.refreshVolumeNotification();
+        finishVolumeChange();
     }
 
     private void shiftDeviceVolumes(int previousMaster, int delta) {
@@ -1548,6 +1817,80 @@ public final class CastCoordinator {
         }
     }
 
+    private int linkedVolume(String host, int master) {
+        if (volumeLinkMode == VOLUME_LINK_OFFSET) {
+            return Math.max(0, Math.min(100,
+                    master + volumeOffsets.getOrDefault(host, 0)));
+        }
+        if (volumeLinkMode == VOLUME_LINK_RATIO) {
+            float ratio = volumeRatios.getOrDefault(host, 1f);
+            return Math.max(0, Math.min(100, Math.round(master * ratio)));
+        }
+        return master;
+    }
+
+    private int[] scaledTargetValues(List<ReceiverSession> current, int target) {
+        int count = current.size();
+        int[] values = new int[count];
+        if (target <= 0) {
+            return values;
+        }
+        float top = 0f;
+        for (int i = 0; i < count; i++) {
+            top = Math.max(top, averageRatio(current.get(i).device.host));
+        }
+        for (int i = 0; i < count; i++) {
+            float ratio = averageRatio(current.get(i).device.host);
+            int value = Math.max(0, Math.min(100, Math.round(target * ratio)));
+            values[i] = ratio >= top - 0.001f ? target : value;
+        }
+        return values;
+    }
+
+    private float averageRatio(String host) {
+        Float ratio = host == null ? null : averageRatios.get(host);
+        if (ratio == null || ratio < 0f) {
+            return 1f;
+        }
+        return Math.min(1f, ratio);
+    }
+
+    private void captureAverageRatios() {
+        int peak = 0;
+        for (ReceiverSession s : sessions) {
+            int value = currentDeviceVolume(s);
+            peak = Math.max(peak, value);
+        }
+        averageRatios.clear();
+        if (peak <= 0) {
+            for (ReceiverSession s : sessions) {
+                averageRatios.put(s.device.host, 1f);
+            }
+            return;
+        }
+        for (ReceiverSession s : sessions) {
+            averageRatios.put(s.device.host, currentDeviceVolume(s) / (float) peak);
+        }
+    }
+
+    private int currentDeviceVolume(ReceiverSession session) {
+        Integer value = deviceVolumes.get(session.device.host);
+        if (value != null) {
+            return Math.max(0, Math.min(100, value));
+        }
+        int desired = session.volumePercent();
+        if (desired >= 0) {
+            return Math.max(0, Math.min(100, desired));
+        }
+        return Math.max(0, Math.min(100, volumePercent));
+    }
+
+    private void finishVolumeChange() {
+        saveVolumeMemory();
+        CastingService.refreshVolumeNotification();
+        CastWidgetProvider.refresh(appContext);
+    }
+
     public void setAllVolumes(int percent) {
         int clamped = Math.max(0, Math.min(100, percent));
         volumePercent = clamped;
@@ -1559,12 +1902,12 @@ public final class CastCoordinator {
             volumeRatios.put(s.device.host, 1f);
             s.setVolumePercent(clamped);
         }
-        saveVolumeMemory();
-        CastingService.refreshVolumeNotification();
+        finishVolumeChange();
         Diag.log("audio", "通知中心全部设备音量: " + clamped + "%");
     }
 
     public void setDeviceVolume(String host, int percent) {
+        lastProgrammaticVolumeAt = System.currentTimeMillis();
         if (host == null || host.isEmpty()) {
             return;
         }
@@ -1580,8 +1923,51 @@ public final class CastCoordinator {
                 s.setVolumePercent(clamped);
             }
         }
-        saveVolumeMemory();
-        CastingService.refreshVolumeNotification();
+        if (volumeLinkMode == VOLUME_LINK_AVERAGE) {
+            captureAverageRatios();
+            volumePercent = groupVolume();
+        }
+        finishVolumeChange();
+    }
+
+    public void setDeviceVolumeFromUi(String host, int percent) {
+        if (host == null || host.isEmpty()) {
+            return;
+        }
+        int value = Math.max(0, Math.min(100, percent));
+        if (volumeLinkMode == VOLUME_LINK_SYNC) {
+            setAllVolumes(value);
+            return;
+        }
+        if (volumeLinkMode == VOLUME_LINK_OFFSET) {
+            int offset = volumeOffsets.getOrDefault(host, value - volumePercent);
+            int master = Math.max(0, Math.min(100, value - offset));
+            volumePercent = master;
+            for (ReceiverSession s : sessions) {
+                int per = Math.max(0, Math.min(100,
+                        master + volumeOffsets.getOrDefault(s.device.host, 0)));
+                deviceVolumes.put(s.device.host, per);
+                s.setVolumePercent(per);
+            }
+            finishVolumeChange();
+            return;
+        }
+        if (volumeLinkMode == VOLUME_LINK_RATIO) {
+            float ratio = volumeRatios.getOrDefault(host,
+                    volumePercent <= 0 ? 1f : value / (float) volumePercent);
+            int master = ratio <= 0.001f
+                    ? 0 : Math.max(0, Math.min(100, Math.round(value / ratio)));
+            volumePercent = master;
+            for (ReceiverSession s : sessions) {
+                float own = volumeRatios.getOrDefault(s.device.host, 1f);
+                int per = Math.max(0, Math.min(100, Math.round(master * own)));
+                deviceVolumes.put(s.device.host, per);
+                s.setVolumePercent(per);
+            }
+            finishVolumeChange();
+            return;
+        }
+        setDeviceVolume(host, value);
     }
 
     public void adjustMasterVolumeFixed(int delta) {
@@ -1589,18 +1975,15 @@ public final class CastCoordinator {
         if (step == 0) {
             return;
         }
-        int old = volumePercent;
+        int old = volumePercent();
         int next = Math.max(0, Math.min(100, old + step));
-        int applied = next - old;
-        if (applied == 0) {
+        if (next == old) {
             CastingService.refreshVolumeNotification();
+            CastWidgetProvider.refresh(appContext);
             return;
         }
-        volumePercent = next;
-        shiftDeviceVolumes(old, applied);
-        saveVolumeMemory();
-        CastingService.refreshVolumeNotification();
-        Diag.log("audio", "通知中心主音量固定差值: " + applied + "%");
+        setVolume(next);
+        Diag.log("audio", "通知中心总音量固定差值: " + (next - old) + "%");
     }
 
     public int volumeLinkMode() {
@@ -1626,7 +2009,14 @@ public final class CastCoordinator {
             context.getSharedPreferences("shengqiong", Context.MODE_PRIVATE)
                     .edit().putInt(PREF_VOLUME_LINK_MODE, next).apply();
         }
-        setVolume(volumePercent);
+        if (next == VOLUME_LINK_AVERAGE) {
+            averageRatios.clear();
+            captureAverageRatios();
+            volumePercent = reportedMasterVolume();
+            finishVolumeChange();
+        } else {
+            setVolume(volumePercent);
+        }
         Diag.log("audio", "主从音量模式: " + volumeLinkName(next));
     }
 
@@ -1637,33 +2027,26 @@ public final class CastCoordinator {
         if (mode == VOLUME_LINK_RATIO) {
             return "按比例";
         }
+        if (mode == VOLUME_LINK_SYNC) {
+            return "同步";
+        }
         if (mode == VOLUME_LINK_INDEPENDENT) {
             return "单独调整";
         }
-        return "同步";
-    }
-
-    private int linkedVolume(String host, int master) {
-        if (volumeLinkMode == VOLUME_LINK_INDEPENDENT) {
-            if (sessions.size() <= 1) {
-                return master;
-            }
-            return deviceVolumes.getOrDefault(host, master);
-        }
-        if (volumeLinkMode == VOLUME_LINK_OFFSET) {
-            return Math.max(0, Math.min(100,
-                    master + volumeOffsets.getOrDefault(host, 0)));
-        }
-        if (volumeLinkMode == VOLUME_LINK_RATIO) {
-            float ratio = volumeRatios.getOrDefault(host, 1f);
-            return Math.max(0, Math.min(100, Math.round(master * ratio)));
-        }
-        return master;
+        return "原生";
     }
 
     public int deviceVolumePercent(String host) {
         Integer value = host == null ? null : deviceVolumes.get(host);
-        return value != null ? value : volumePercent;
+        if (value != null) {
+            return value;
+        }
+        for (ReceiverSession s : sessions) {
+            if (host != null && host.equals(s.device.host)) {
+                return s.volumePercent();
+            }
+        }
+        return volumePercent();
     }
 
     public int rememberedMasterVolume(Context context) {
@@ -1696,21 +2079,31 @@ public final class CastCoordinator {
         return value >= 0 ? Math.max(0, Math.min(100, value)) : -1;
     }
 
+    long groupStartElapsed() {
+        return groupStartAtElapsed;
+    }
+
+    public boolean readyForPlayback() {
+        return readyForPlayback && active && !isStarting();
+    }
+
     public int volumePercent() {
-        return volumePercent;
+        return volumeLinkMode == VOLUME_LINK_AVERAGE ? groupVolume() : volumePercent;
     }
 
     private int reportedMasterVolume() {
-        int sum = 0;
-        int count = 0;
+        return groupVolume();
+    }
+
+    private int groupVolume() {
+        int max = -1;
         for (ReceiverSession s : sessions) {
             Integer value = deviceVolumes.get(s.device.host);
             if (value != null) {
-                sum += value;
-                count++;
+                max = Math.max(max, value);
             }
         }
-        return count > 0 ? Math.round(sum / (float) count) : volumePercent;
+        return max >= 0 ? max : volumePercent;
     }
 
     public void focusDevice(String host) {
@@ -1745,32 +2138,24 @@ public final class CastCoordinator {
     private static final class StartRequest {
         final Context context;
         final List<DeviceScanner.Device> devices;
-        final boolean internalAudio;
-        final boolean rootAudio;
-        final boolean shizukuAudio;
+        final SourceSpec source;
         final MediaProjection projection;
         final int latency;
         final int channelLayout;
         final int channelDelayMs;
         final boolean swapStereo;
-        final boolean dlnaAudio;
 
         StartRequest(Context context, List<DeviceScanner.Device> devices,
-                     boolean internalAudio, boolean rootAudio, boolean shizukuAudio,
-                     MediaProjection projection, int latency,
-                     int channelLayout, int channelDelayMs, boolean swapStereo,
-                     boolean dlnaAudio) {
+                     SourceSpec source, MediaProjection projection, int latency,
+                     int channelLayout, int channelDelayMs, boolean swapStereo) {
             this.context = context;
             this.devices = Collections.unmodifiableList(new ArrayList<>(devices));
-            this.internalAudio = internalAudio;
-            this.rootAudio = rootAudio;
-            this.shizukuAudio = shizukuAudio;
+            this.source = source;
             this.projection = projection;
             this.latency = latency;
             this.channelLayout = channelLayout;
             this.channelDelayMs = channelDelayMs;
             this.swapStereo = swapStereo;
-            this.dlnaAudio = dlnaAudio;
         }
     }
 

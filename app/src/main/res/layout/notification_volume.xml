@@ -38,7 +38,7 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="主音量"
+                android:text="总音量"
                 android:textColor="@color/text"
                 android:textSize="12sp" />
 

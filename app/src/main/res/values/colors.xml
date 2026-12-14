@@ -21,4 +21,10 @@
     <color name="segment_text_unselected">#C73C3C43</color>
     <color name="segment_track">#0F000000</color>
     <color name="segment_track_stroke">#1F000000</color>
+    <color name="widget_text">#FFF5F5F7</color>
+    <color name="widget_text_secondary">#B8C7C7CC</color>
+    <color name="widget_accent">#FF2997FF</color>
+    <color name="widget_ok">#FF30D158</color>
+    <color name="widget_muted">#99FFFFFF</color>
+
 </resources>

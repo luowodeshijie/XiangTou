@@ -75,13 +75,8 @@ final class CastMediaSession {
 
             @Override
             public void onPause() {
-                CastCoordinator c = CastCoordinator.get();
-                if (c.isDlnaProgress()) {
-                    c.pauseSource();
-                    pushNow();
-                    return;
-                }
-                stopFromSystem();
+                CastCoordinator.get().pauseSource();
+                pushNow();
             }
 
             @Override
@@ -232,19 +227,13 @@ final class CastMediaSession {
 
     private void applyVolume(int volume) {
         int value = Math.max(0, Math.min(100, volume));
-        if (notificationAllVolumeEnabled()) {
-            CastCoordinator.get().setAllVolumes(value);
+        CastCoordinator coordinator = CastCoordinator.get();
+        if (coordinator.volumeLinkMode() == CastCoordinator.VOLUME_LINK_INDEPENDENT) {
+            coordinator.adjustMasterVolumeFixed(value - coordinator.volumePercent());
         } else {
-            CastCoordinator.get().setVolume(value);
+            coordinator.setVolume(value);
         }
-        remoteVolume.setCurrentVolume(value);
-    }
-
-    private boolean notificationAllVolumeEnabled() {
-        return appContext.getSharedPreferences("shengqiong", Context.MODE_PRIVATE)
-                .getBoolean(CastingService.PREF_NOTIFICATION_VOLUME, true)
-                && appContext.getSharedPreferences("shengqiong", Context.MODE_PRIVATE)
-                .getBoolean(CastingService.PREF_NOTIFICATION_VOLUME_ALL, false);
+        remoteVolume.setCurrentVolume(coordinator.volumePercent());
     }
 
     private static MediaMetadata metadata(String targetName) {

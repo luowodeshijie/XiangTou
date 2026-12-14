@@ -3,12 +3,13 @@ package com.shengqiong.glow;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-final class SourceMode {
+public final class SourceMode {
 
-    static final int INTERNAL = 0;
-    static final int MIC = 1;
-    static final int SHIZUKU = 2;
-    static final int ROOT = 3;
+    public static final int INTERNAL = 0;
+    public static final int MIC = 1;
+    public static final int SHIZUKU = 2;
+    public static final int ROOT = 3;
+    public static final int DIRECT = 4;
 
     static final String PREF_LAST_SOURCE_MODE = "last_source_mode";
     static final String PREF_SOURCE_MODE_SCHEMA = "source_mode_schema";
@@ -18,7 +19,7 @@ final class SourceMode {
     }
 
     static int clamp(int value) {
-        return Math.max(INTERNAL, Math.min(ROOT, value));
+        return Math.max(INTERNAL, Math.min(DIRECT, value));
     }
 
     static boolean needsRecordPermission(int mode) {
@@ -35,6 +36,8 @@ final class SourceMode {
                 return "Shizuku";
             case ROOT:
                 return "Root";
+            case DIRECT:
+                return "第三方直通";
             default:
                 return "未知";
         }
@@ -60,7 +63,7 @@ final class SourceMode {
         return clamp(saved);
     }
 
-    static void save(Context context, int mode) {
+    public static void save(Context context, int mode) {
         if (context == null) {
             return;
         }

@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Shader;
 import android.os.Build;
 import android.os.SystemClock;
@@ -25,12 +26,14 @@ public class LiquidGlass extends FrameLayout {
     private Impl impl;
     private ViewGroup target;
     private boolean listenerAdded = false;
+    private boolean backdropDirty;
     protected final Config config;
     private ValueAnimator highlightAnimator;
     private float highlightX;
     private float highlightY;
     private float highlightStrength;
     private long lastHighlightFrame;
+    private final Path clipPath = new Path();
     private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rimHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rimShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -97,6 +100,10 @@ public class LiquidGlass extends FrameLayout {
 
     public void init(ViewGroup target) {
         if (this.target != null) removePreDrawListener();
+        if (impl != null) {
+            impl.dispose();
+            impl = null;
+        }
 
         this.target = target;
 
@@ -132,10 +139,38 @@ public class LiquidGlass extends FrameLayout {
     }
 
     @Override
+    public void draw(Canvas canvas) {
+        if (config.CORNER_RADIUS_PX > 0 && getWidth() > 0 && getHeight() > 0) {
+            int save = canvas.save();
+            clipPath.reset();
+            clipPath.addRoundRect(0f, 0f, getWidth(), getHeight(),
+                    config.CORNER_RADIUS_PX, config.CORNER_RADIUS_PX, Path.Direction.CW);
+            canvas.clipPath(clipPath);
+            super.draw(canvas);
+            canvas.restoreToCount(save);
+        } else {
+            super.draw(canvas);
+        }
+    }
+
+    @Override
     protected void onDraw(Canvas canvas) {
         if (impl != null) {
+            if (backdropDirty) {
+                backdropDirty = false;
+                impl.forceRecord();
+                impl.onPreDraw();
+            }
             impl.draw(canvas);
             drawLiquidRim(canvas);
+        }
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE && impl != null) {
+            markBackdropDirty();
         }
     }
 
@@ -177,6 +212,11 @@ public class LiquidGlass extends FrameLayout {
             impl.forceRecord();
             invalidate();
         }
+    }
+
+    public void markBackdropDirty() {
+        backdropDirty = true;
+        invalidate();
     }
 
     @Override

@@ -50,6 +50,17 @@ object AirPlayPairing {
         password: String,
         hkp: Int,
     ): Established {
+        return pair(host, port, readTimeoutMs, password, hkp, transient = true)
+    }
+
+    private fun pair(
+        host: String,
+        port: Int,
+        readTimeoutMs: Int,
+        password: String,
+        hkp: Int,
+        transient: Boolean,
+    ): Established {
         ProtocolLog.log("[$TAG] step 1: TCP connect $host:$port")
         val socket = Socket()
         try {
@@ -65,13 +76,11 @@ object AirPlayPairing {
 
         try {
 
-
-            ProtocolLog.log(
-                "[$TAG] step 2: POST /pair-setup M1 (transient, " +
-                    "SRP password=${if (password.isEmpty()) "fixed PIN 3939" else "${password.length} chars"})",
-            )
+            val m1Kind = if (transient) "transient" else "normal"
+            val srpKind = if (password.isEmpty()) "fixed PIN 3939" else "${password.length} chars"
+            ProtocolLog.log("[$TAG] step 2: POST /pair-setup M1 ($m1Kind, SRP password=$srpKind)")
             var resp = postPairSetup(host, input, output,
-                m1Body(transient = true), "M1",
+                m1Body(transient), "M1",
                 hkp = hkp, password = password)
             if (resp.status == 470) {
 
@@ -81,7 +90,7 @@ object AirPlayPairing {
             if (entries == null) {
                 ProtocolLog.log("[$TAG] M1 rejected — retrying M1 once")
                 resp = postPairSetup(host, input, output,
-                    m1Body(transient = true), "M1-retry",
+                    m1Body(transient), "M1-retry",
                     hkp = hkp, password = password)
                 if (resp.status == 470) {
                     throw PinRequired("step 2 (M1)", "receiver requires PIN pairing (HTTP 470)")
@@ -182,7 +191,6 @@ object AirPlayPairing {
         return Established(socket, channel, secret, socket.localAddress.hostAddress)
     }
 
-
     fun connectWithPassword(
         host: String,
         port: Int,
@@ -215,7 +223,6 @@ object AirPlayPairing {
         return established
     }
 
-
     fun connectWithPin(
         host: String,
         port: Int,
@@ -239,7 +246,15 @@ object AirPlayPairing {
         SecureRandom().nextBytes(seed)
         val identity = HapSession.ControllerIdentity(seed, UUID.randomUUID().toString())
         ProtocolLog.log("[$TAG] PIN 配对链路（Apple TV / Mac）")
-        val creds = pairSetupWithPin(host, port, identity, "", pinProvider)
+        val creds = try {
+            ProtocolLog.log("[$TAG] 先尝试固定 PIN 3939 配对（无需屏幕验证码的接收器）")
+            pairSetupWithPin(host, port, identity, "") { SrpClient.PIN }
+        } catch (e: PairingBackoff) {
+            throw e
+        } catch (e: Exception) {
+            ProtocolLog.log("[$TAG] 固定 PIN 未通过，改为询问屏幕验证码: ${e.message}")
+            pairSetupWithPin(host, port, identity, "", pinProvider)
+        }
         val established = connectVerified(host, port, creds, identity)
         passwordCredentials[host] = creds
         return established
@@ -247,7 +262,6 @@ object AirPlayPairing {
 
     fun credentialsFor(host: String): String? =
         passwordCredentials[host]?.toStoredString()
-
 
     fun connectWithStoredCredentials(
         host: String,
@@ -275,7 +289,6 @@ object AirPlayPairing {
         }
         return socket
     }
-
 
     fun probePasswordRequired(host: String, port: Int, timeoutMs: Int = 2500): Boolean? {
         val socket = Socket()

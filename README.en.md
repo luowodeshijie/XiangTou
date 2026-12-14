@@ -14,7 +14,7 @@ Stream audio from an Android phone to HomePod, HomePod mini, Apple TV, and Mac o
 
 [Download latest](https://github.com/luowodeshijie/XiangTou/releases/latest) · [Features](#features) · [Build from source](#build)
 
-> This repository is the Apache-2.0 source release of XiangTou 1.8.0. It contains the complete business logic, AirPlay 2 and standard DLNA receiver implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
+> This repository is the Apache-2.0 source release of XiangTou 1.9.0. It contains the complete business logic, AirPlay 2 and standard DLNA receiver implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
 
 ## Core experience
 
@@ -62,8 +62,8 @@ Extra buffer adds delay on top of the mode baseline (default 0); the slider is h
 - On supported Apple devices and OS versions, Siri / “Hey Siri”, Apple Watch, and the Home app can display artwork and track title and control playback.
 - Sound Glow follows album artwork colors and rhythm; when the glow is off, title and artist are still sent.
 - The progress bar on the player page is draggable and moves smoothly.
-- Master volume, per-device volume, notification volume, and phone volume keys are all supported.
-- Master–device volume linking supports synchronized, fixed-offset, and proportional modes.
+- Group volume defaults to the mean of actual device volumes; synchronized, fixed-offset, proportional, and independent linking are also available.
+- Per-device volume, notification volume, and phone volume keys are all supported.
 
 ### Built for long listening sessions
 
@@ -71,6 +71,13 @@ Extra buffer adds delay on top of the mode baseline (default 0); the slider is h
 - Runtime logs, protocol logs, and diagnostics ZIP export; logging is off by default and stored only on the device.
 - Dark / light mode; selected devices are preserved after switching.
 - Liquid Glass UI; supports a ColorOS Control Center tile for one-tap connection.
+- 4×2 home-screen widget: shows casting state, devices, and volume, with controls to start the last cast, stop, or adjust volume.
+- Third-party direct input: a music app can feed PCM straight into the casting pipeline over a local HTTP API, with no microphone or screen-capture permission.
+
+### Developer API
+
+- One option catalog and read/write interface: `GET/POST /v1/options`; stable IDs are listed in [docs/FEATURES.md](docs/FEATURES.md).
+- Direct audio, metadata, state, and remote-control events are specified in [docs/THIRD_PARTY_AUDIO_API.md](docs/THIRD_PARTY_AUDIO_API.md).
 
 ### DLNA casting
 
@@ -151,6 +158,8 @@ Tests cover `StartGate`, `AudioRtp`, audio encryption/decryption, bplist, RTSP r
 ```
 app/src/main/java/com/shengqiong/glow/          app logic, UI, device discovery, audio pipeline
 app/src/main/java/com/shengqiong/glow/airplay/  AirPlay 2 sessions, pairing, encryption, RTP/ALAC
+app/src/main/java/com/shengqiong/glow/direct/   third-party direct HTTP API and PCM bridge
+app/src/main/java/com/shengqiong/glow/options/  feature option catalog and unified read/write
 app/src/main/cpp/                               ALAC JNI and Apple ALAC encoder
 app/src/main/res/                               layouts, icons, fonts, legal texts
 licenses/NotoSansSC-OFL.txt                     Noto Sans SC font license
@@ -160,6 +169,8 @@ TRADEMARK.md                                    name, icon, and downstream attri
 tools/build_apk.sh                              Gradle-free APK build
 tools/build_native.sh                           NDK native library build
 tools/test/                                     local protocol and audio test scripts
+docs/FEATURES.md                                feature and option catalog
+docs/THIRD_PARTY_AUDIO_API.md                   third-party direct audio API
 ```
 
 ## Protocol implementation notes
@@ -180,7 +191,7 @@ tools/test/                                     local protocol and audio test sc
 
 ## Current version
 
-Current source version: `1.8.0` (`versionCode 180`).
+Current source version: `1.9.0` (`versionCode 190`).
 
 ## License
 

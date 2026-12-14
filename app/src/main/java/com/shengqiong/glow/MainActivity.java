@@ -73,9 +73,13 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private static final int REQ_PERMS = 1001;
     private static final int REQ_PROJECTION = 1002;
     private static final int REQ_SHIZUKU = 1003;
+    private static final int REQ_NOTIFICATION = 1004;
+    private Runnable pendingNotificationAction;
+    private Runnable pendingNotificationDenied;
     private static final String PREF_LAST_SELECTED_HOSTS = "last_selected_hosts";
     private static final String PREF_STEREO_RECOMMEND_ANSWERED = "stereo_recommend_answered";
     private static final String PREF_STEREO_AUTO_KEEP = "stereo_auto_keep";
+    private static final String PREF_INDEPENDENT_CAST = "independent_cast_enabled";
     private static final String PREF_HOME_STEREO_PAIR_KNOWN = "home_stereo_pair_known";
     private static final String PREF_HOME_PAIR_SPLIT = "home_pair_split";
     private static final String PREF_FIRST_RUN_GUIDE = "first_run_guide_shown_v1";
@@ -113,6 +117,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private TextView stereoPairTitle;
     private TextView stereoPairInfo;
     private TextView stereoPairHint;
+    private GlassSwitch chkIndependentCast;
+    private boolean syncingIndependent;
     private TextView btnCast;
     private GlassCard castCard;
     private ImageView castIcon;
@@ -285,6 +291,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                     int next = which == 1 ? AppLanguage.ENGLISH
                             : which == 2 ? AppLanguage.SYSTEM : AppLanguage.CHINESE;
                     AppLanguage.set(this, next);
+                    CastWidgetProvider.refresh(this);
                     if (next == current) {
                         after.run();
                     } else {
@@ -476,13 +483,14 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         castCard = findViewById(R.id.cast_card);
         castIcon = findViewById(R.id.cast_icon);
         prefs = getSharedPreferences("shengqiong", MODE_PRIVATE);
+        FirstRunDefaults.apply(prefs);
         shizukuPermissionListener = this::onShizukuPermissionResult;
         try {
             Shizuku.addRequestPermissionResultListener(shizukuPermissionListener);
         } catch (Throwable e) {
             Diag.log("shizuku", "注册 Shizuku 权限回调失败: " + e.getMessage());
         }
-        sourceMode = SourceMode.load(this);
+        sourceMode = uiSourceMode(SourceMode.load(this));
         dlnaMode = prefs.getBoolean(PREF_DLNA_MODE, false);
         if (dlnaMode) {
             DlnaIdleService.ensureStarted(this);
@@ -502,8 +510,26 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         chkStereo = findViewById(R.id.chk_stereo);
         chkPanorama = findViewById(R.id.chk_panorama);
         chkGlow = findViewById(R.id.chk_glow);
+        chkIndependentCast = findViewById(R.id.chk_independent_cast);
         contentLayer = findViewById(R.id.content_layer);
         homeScroll = findViewById(R.id.home_scroll);
+
+        syncingIndependent = true;
+        chkIndependentCast.setChecked(isIndependentCasting());
+        syncingIndependent = false;
+        chkIndependentCast.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (syncingIndependent) {
+                return;
+            }
+            if (isChecked) {
+                syncingIndependent = true;
+                chkIndependentCast.setChecked(false);
+                syncingIndependent = false;
+                showIndependentCastPrompt();
+            } else {
+                setIndependentCasting(false);
+            }
+        });
 
         boolean glowPref = prefs.getBoolean("glow_enabled", true);
         chkGlow.setChecked(glowPref);
@@ -603,7 +629,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         }
         int savedSource = state.getInt("source_mode", -1);
         if (savedSource >= 0) {
-            sourceMode = SourceMode.clamp(savedSource);
+            sourceMode = uiSourceMode(SourceMode.clamp(savedSource));
         }
     }
 
@@ -685,7 +711,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                         try {
                             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                         } catch (Exception e) {
-                            return "1.8.0";
+                            return "1.9.0";
                         }
                     }
 
@@ -1088,19 +1114,80 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             row.setVisibility(unitMember ? View.GONE : View.VISIBLE);
             row.setAlpha(1f);
         }
+        updateIndependentCastVisibility();
         updateStereoPairCard();
+    }
+
+    private boolean isIndependentCasting() {
+        return prefs.getBoolean(PREF_INDEPENDENT_CAST, false);
+    }
+
+    private void updateIndependentCastVisibility() {
+        if (chkIndependentCast == null) {
+            return;
+        }
+        chkIndependentCast.setVisibility(devices.size() >= 2 ? View.VISIBLE : View.GONE);
+        syncingIndependent = true;
+        chkIndependentCast.setChecked(isIndependentCasting());
+        syncingIndependent = false;
+    }
+
+    private void showIndependentCastPrompt() {
+        new GlassDialog.Builder(this, glassBackdrop)
+                .icon(R.drawable.ic_homepod_multi)
+                .title("开启独立投送？")
+                .message("开启后，响投不会再将两台 HomePod 自动组成 App 内的立体声对；每台设备都会保持独立投送，并各自输出完整立体声。\n\n"
+                        + "请注意：如果这两台 HomePod 仍已在 Apple「家庭」App 中组成立体声对，接收端可能仍按左右声道拆分，此选项可能无法达到预期效果。"
+                        + "若仍要启用，请先在「家庭」App 中取消立体声组合。")
+                .positive("仍要启用", this::enableIndependentCasting)
+                .negative("取消", null)
+                .show();
+    }
+
+    private void enableIndependentCasting() {
+        setIndependentCasting(true);
+    }
+
+    private void setIndependentCasting(boolean enabled) {
+        prefs.edit()
+                .putBoolean(PREF_INDEPENDENT_CAST, enabled)
+                .putBoolean(PREF_STEREO_RECOMMEND_ANSWERED, true)
+                .putBoolean(PREF_STEREO_AUTO_KEEP, false)
+                .apply();
+        if (enabled) {
+            prefs.edit().putString(ChannelLayout.PREF_KEY,
+                    ChannelLayout.toPref(ChannelLayout.MULTI)).apply();
+        } else {
+            syncHomePairLayout();
+        }
+        homeStereoPairAnsweredKey = null;
+        syncingIndependent = true;
+        chkIndependentCast.setChecked(enabled);
+        syncingIndependent = false;
+        updateSelectionRows();
+        updateCastButton();
+        if (audioPage != null) {
+            audioPage.refresh(channelPair());
+        }
+        if (casting) {
+            applyCastingSelection();
+        }
+        GlassToast.show(this, enabled
+                ? "已开启独立投送：每台设备保持完整立体声"
+                : "已关闭独立投送：可重新组合立体声对", false);
     }
 
     private void updateCastButton() {
         int n = selected.size();
         int layout = ChannelLayout.fromPref(prefs.getString(ChannelLayout.PREF_KEY, "multi"));
+        boolean independent = isIndependentCasting();
 
         syncingLayout = true;
-        chkStereo.setVisibility(n == 2 ? View.VISIBLE : View.GONE);
-        chkStereo.setChecked(isStereoPairActive());
+        chkStereo.setVisibility(!independent && n == 2 ? View.VISIBLE : View.GONE);
+        chkStereo.setChecked(!independent && isStereoPairActive());
         if (chkPanorama != null) {
-            chkPanorama.setVisibility(n == 4 ? View.VISIBLE : View.GONE);
-            chkPanorama.setChecked(layout == ChannelLayout.PANORAMA);
+            chkPanorama.setVisibility(!independent && n == 4 ? View.VISIBLE : View.GONE);
+            chkPanorama.setChecked(!independent && layout == ChannelLayout.PANORAMA);
         }
         syncingLayout = false;
         if (casting) {
@@ -1242,7 +1329,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     private boolean shouldAskHomeStereoPair(List<DeviceScanner.Device> list) {
-        if (!isHomeStereoPair(list)) {
+        if (isIndependentCasting() || !isHomeStereoPair(list)) {
             Diag.log("stereo", "不提示组合：不是两台可识别的 HomePod 立体声对");
             return false;
         }
@@ -1349,6 +1436,9 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     private boolean isStereoPairActive() {
+        if (isIndependentCasting()) {
+            return false;
+        }
         int layout = ChannelLayout.fromPref(prefs.getString(ChannelLayout.PREF_KEY, "multi"));
         if (selected.size() != 2 || layout != ChannelLayout.STEREO) {
             return false;
@@ -1373,6 +1463,9 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     private List<DeviceScanner.Device> knownHomeStereoPair() {
+        if (isIndependentCasting()) {
+            return null;
+        }
         if (prefs.getBoolean(PREF_HOME_PAIR_SPLIT, false)) {
             return null;
         }
@@ -1421,6 +1514,11 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     private void syncHomePairLayout() {
+        if (isIndependentCasting()) {
+            prefs.edit().putString(ChannelLayout.PREF_KEY,
+                    ChannelLayout.toPref(ChannelLayout.MULTI)).apply();
+            return;
+        }
         List<DeviceScanner.Device> pair = knownHomeStereoPair();
         if (pair == null || !isHomeStereoPairSelected(pair)) {
             return;
@@ -1724,7 +1822,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     private boolean isStereoPairTargets(List<DeviceScanner.Device> devices) {
-        if (devices == null || devices.size() != 2) {
+        if (isIndependentCasting() || devices == null || devices.size() != 2) {
             return false;
         }
         return ChannelLayout.STEREO == ChannelLayout.fromPref(
@@ -1757,7 +1855,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         if (devices == null || devices.isEmpty()) {
             return;
         }
-        if (prefs.getBoolean(CastCoordinator.PREF_VOLUME_MEMORY, false)
+        if (!isIndependentCasting()
+                && prefs.getBoolean(CastCoordinator.PREF_VOLUME_MEMORY, false)
                 && devices.size() == 2) {
             String rememberedLeft = prefs.getString("stereo_left_host", "");
             if (!rememberedLeft.isEmpty() && rememberedLeft.equals(devices.get(1).host)) {
@@ -1777,7 +1876,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 && (devices.size() != 2 || !matchesSavedStereoPair(devices))) {
             prefs.edit().putString(ChannelLayout.PREF_KEY, "multi").apply();
         }
-        if (devices.size() == 2
+        if (!isIndependentCasting()
+                && devices.size() == 2
                 && prefs.getBoolean(PREF_STEREO_AUTO_KEEP, false)
                 && matchesSavedStereoPair(devices)) {
             prefs.edit().putString(ChannelLayout.PREF_KEY,
@@ -1801,7 +1901,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     private boolean maybeRecommendStereo(List<DeviceScanner.Device> devices) {
-        if (devices.size() != 2
+        if (isIndependentCasting()
+                || devices.size() != 2
                 || prefs.getBoolean(PREF_STEREO_RECOMMEND_ANSWERED, false)) {
             return false;
         }
@@ -1844,6 +1945,20 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         return true;
     }
 
+    public void requestNotificationPermission(Runnable onGranted, Runnable onDenied) {
+        if (Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) {
+            if (onGranted != null) {
+                onGranted.run();
+            }
+            return;
+        }
+        pendingNotificationAction = onGranted;
+        pendingNotificationDenied = onDenied;
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATION);
+    }
+
     private void ensurePermissions(Runnable then) {
         List<String> missing = new ArrayList<>();
 
@@ -1868,6 +1983,26 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_NOTIFICATION) {
+            boolean granted = Build.VERSION.SDK_INT < 33
+                    || (grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED);
+            Runnable action = pendingNotificationAction;
+            Runnable denied = pendingNotificationDenied;
+            pendingNotificationAction = null;
+            pendingNotificationDenied = null;
+            if (granted) {
+                if (action != null) {
+                    action.run();
+                }
+            } else {
+                GlassToast.show(this, "需要允许通知权限，锁屏音量控制才能使用", true);
+                if (denied != null) {
+                    denied.run();
+                }
+            }
+            return;
+        }
         if (requestCode != REQ_PERMS) {
             return;
         }
@@ -1907,6 +2042,9 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     private int currentChannelLayout() {
+        if (isIndependentCasting()) {
+            return ChannelLayout.MULTI;
+        }
         int layout = ChannelLayout.fromPref(prefs.getString(ChannelLayout.PREF_KEY, "multi"));
         return ChannelLayout.supports(layout, selected.size()) ? layout : ChannelLayout.MULTI;
     }
@@ -1982,7 +2120,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 .putExtra(CastingService.EXTRA_CHANNEL_DELAY_MS,
                         prefs.getInt(ChannelLayout.PREF_STEREO_DELAY_MS, 0))
                 .putExtra(CastingService.EXTRA_SWAP_STEREO,
-                        devices.size() == 2
+                        !isIndependentCasting()
+                                && devices.size() == 2
                                 && prefs.getString("stereo_left_host", "")
                                 .equals(devices.get(1).host))
                 .putExtra(CastingService.EXTRA_INTERNAL,
@@ -1992,6 +2131,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 .putExtra(CastingService.EXTRA_ROOT,
                         !dlnaMode && sourceMode == SourceMode.ROOT)
                 .putExtra(CastingService.EXTRA_DLNA, dlnaMode)
+                .putExtra(CastingService.EXTRA_SOURCE_MODE, sourceMode)
                 .putExtra(CastingService.EXTRA_LATENCY, playbackDelayFrames())
                 .putExtra(CastingService.EXTRA_GLOW, chkGlow.isChecked());
         if (data != null) {
@@ -1999,6 +2139,9 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             intent.putExtra(CastingService.EXTRA_RESULT_DATA, data);
         }
         casting = true;
+        prefs.edit().putBoolean(
+                CastCoordinator.PREF_AUTO_SYNC_COMPENSATION, false).apply();
+        CastCoordinator.get().setAutoSyncCompensationEnabled(false);
 
         CastCoordinator.get().setInitialVolume(-1);
         setStatus(dlnaMode ? "正在连接（DLNA）" : "正在连接", "", R.color.warn, true);
@@ -2009,15 +2152,28 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         }
         main.postDelayed(this::maybePromptBatteryWhitelist, 1400L);
 
+        waitForCastReady(0);
+    }
+
+    private void waitForCastReady(int attempt) {
         main.postDelayed(() -> {
-            if (casting && !isFinishing()) {
-                openControl();
+            if (!casting || isFinishing() || isDestroyed()) {
+                return;
             }
-        }, 900);
+            if (CastCoordinator.get().readyForPlayback()) {
+                openControl();
+                return;
+            }
+            if (attempt < 360) {
+                waitForCastReady(attempt + 1);
+            }
+        }, 250L);
     }
 
     private void openControl() {
-
+        if (currentPage == PAGE_PLAYER) {
+            return;
+        }
         showPage(PAGE_PLAYER);
     }
 
@@ -2279,6 +2435,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             }
             devices.clear();
             updateCastButton();
+            updateIndependentCastVisibility();
+            updateStereoPairCard();
             deviceList.removeAllViews();
             deviceEmpty.setVisibility(View.VISIBLE);
             main.postDelayed(discovery::start, 600);
@@ -2454,7 +2612,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             }
         }
         int previous = sourceMode;
-        sourceMode = SourceMode.clamp(index);
+        sourceMode = uiSourceMode(SourceMode.clamp(index));
         SourceMode.save(this, sourceMode);
         updateSourceUi();
         if (sourceMode == SourceMode.SHIZUKU && previous != SourceMode.SHIZUKU) {
@@ -2631,8 +2789,12 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         }, "root-permission").start();
     }
 
+    private int uiSourceMode(int mode) {
+        return mode == SourceMode.DIRECT ? SourceMode.INTERNAL : mode;
+    }
+
     private void updateSourceUi() {
-        sourceMode = SourceMode.clamp(sourceMode);
+        sourceMode = uiSourceMode(SourceMode.clamp(sourceMode));
         if (sourceControl.getSelected() != sourceMode) {
             sourceControl.setSelected(sourceMode, false);
         }
@@ -2847,6 +3009,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     protected void onResume() {
         super.onResume();
         resumed = true;
+        GlassDialog.refreshVisible(this);
         if (dlnaPromptPending && dlnaMode && DlnaBridge.hasSource()) {
             dlnaPromptPending = false;
             showDlnaConnectedPrompt();
@@ -3119,7 +3282,6 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 return;
             }
             boolean stereoPair = isStereoPairTargets(targets);
-
 
             if (!wrongPassword && !pairingRejected
                     && !AirPlayPasswordStore.get(this, target.host,

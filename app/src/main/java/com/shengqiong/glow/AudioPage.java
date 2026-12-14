@@ -10,6 +10,7 @@ import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -67,13 +68,14 @@ public final class AudioPage {
     private final ImageView rightIcon;
     private final TextView status;
     private final View swap;
+    private final View volumeLink;
+    private final TextView volumeLinkValue;
     private final LiquidGlassSeekBar masterVolume;
     private final TextView masterPercent;
     private final View masterRow;
-    private final View volumeLink;
-    private final TextView volumeLinkValue;
     private final GlassSwitch notificationVolume;
     private final GlassSwitch notificationAllVolume;
+    private final GlassSwitch lockscreenVolume;
     private final GlassSwitch volumeKeyControl;
     private final GlassSwitch volumeMemory;
     private final GlassSwitch alacCompression;
@@ -100,7 +102,10 @@ public final class AudioPage {
     private boolean rightMini;
     private boolean syncingNotificationVolume;
     private boolean syncingNotificationAllVolume;
+    private boolean syncingLockscreenVolume;
     private boolean syncingVolumeKeyControl;
+    private static final String PREF_LOCKSCREEN_PROMPTED = "lockscreen_volume_prompted";
+    private static final String PREF_PAIR_VOLUME_NOTICE = "pair_volume_notice_shown";
     private boolean syncingVolumeMemory;
     private boolean syncingAlacCompression;
     private boolean syncingAutoSync;
@@ -122,13 +127,14 @@ public final class AudioPage {
         rightIcon = root.findViewById(R.id.audio_right_icon);
         status = root.findViewById(R.id.audio_status);
         swap = root.findViewById(R.id.audio_swap);
+        volumeLink = root.findViewById(R.id.audio_volume_link);
+        volumeLinkValue = root.findViewById(R.id.audio_volume_link_value);
         masterVolume = root.findViewById(R.id.audio_master_volume);
         masterPercent = root.findViewById(R.id.audio_master_pct);
         masterRow = root.findViewById(R.id.audio_master_row);
-        volumeLink = root.findViewById(R.id.audio_volume_link);
-        volumeLinkValue = root.findViewById(R.id.audio_volume_link_value);
         notificationVolume = root.findViewById(R.id.chk_notification_volume);
         notificationAllVolume = root.findViewById(R.id.chk_notification_all_volume);
+        lockscreenVolume = root.findViewById(R.id.chk_lockscreen_volume);
         volumeKeyControl = root.findViewById(R.id.chk_volume_keys);
         volumeMemory = root.findViewById(R.id.chk_volume_memory);
         alacCompression = root.findViewById(R.id.chk_alac_compression);
@@ -194,6 +200,7 @@ public final class AudioPage {
         swap.setOnClickListener(v -> swapChannels());
         JellyPress.attach(root.findViewById(R.id.audio_left_column));
         JellyPress.attach(root.findViewById(R.id.audio_right_column));
+        I18n.translateTree(root);
     }
 
     private void wireVolumeLink() {
@@ -202,27 +209,79 @@ public final class AudioPage {
         volumeLink.setOnClickListener(v -> new GlassDialog.Builder(activity,
                 (ViewGroup) activity.findViewById(R.id.glass_backdrop))
                 .title("主从音量")
+                .itemsFirst()
                 .message("先分别拖好每台 HomePod 的音量，再选跟随方式。\n\n"
-                        + "· 同步：主音量同时把所有设备设成同一数值。\n"
-                        + "· 固定差值：保留每台与主音量的差值，主音量变化时一起移动。\n"
-                        + "· 按比例：保留每台与主音量的比例，主音量变化时按比例缩放。\n"
-                        + "· 单独调整：主音量不再联动，每台设备独立调节。\n\n"
+                        + "· 原生：总音量取最高的那台设备，拖动时其余设备按同一比例缩放。\n"
+                        + "· 同步：总音量把所有设备设成同一数值。\n"
+                        + "· 固定差值：保留每台与总音量的差值，总音量变化时一起移动。\n"
+                        + "· 按比例：保留每台与总音量的比例，总音量变化时按比例缩放。\n"
+                        + "· 单独调整：总音量不再联动，每台设备独立调节。\n\n"
                         + "切换模式会以当前各台音量为基准重新建立关系。")
-                .items(new String[]{"同步", "固定差值", "按比例", "单独调整"}, which -> {
-                    CastCoordinator.get().setVolumeLinkMode(which);
+                .items(new String[]{"原生", "同步", "固定差值", "按比例", "单独调整"}, which -> {
+                    int mode;
+                    if (which == 0) {
+                        mode = CastCoordinator.VOLUME_LINK_AVERAGE;
+                    } else if (which == 4) {
+                        mode = CastCoordinator.VOLUME_LINK_INDEPENDENT;
+                    } else {
+                        mode = which - 1;
+                    }
+                    CastCoordinator.get().setVolumeLinkMode(mode);
                     updateVolumeLinkUi();
                     for (DeviceVolumeRow row : deviceVolumeRows) {
                         int value = CastCoordinator.get().deviceVolumePercent(row.device.host);
                         row.seek.setProgress(value);
                         row.percent.setText(value + "%");
                     }
+                    int master = CastCoordinator.get().volumePercent();
+                    masterVolume.setProgress(master);
+                    masterPercent.setText(master + "%");
                     GlassToast.show(activity,
-                            "主从音量：" + CastCoordinator.volumeLinkName(which), false);
+                            "主从音量：" + CastCoordinator.volumeLinkName(mode), false);
                 })
                 .negative("取消", null)
                 .show());
         updateVolumeLinkUi();
         JellyPress.attach(volumeLink);
+    }
+
+    private void syncLinkedRows(String sourceHost) {
+        CastCoordinator c = CastCoordinator.get();
+        for (DeviceVolumeRow row : deviceVolumeRows) {
+            if (row.device.host == null || row.device.host.equals(sourceHost)
+                    || row.seek == null) {
+                continue;
+            }
+            int value = c.deviceVolumePercent(row.device.host);
+            row.seek.setProgress(value);
+            row.percent.setText(value + "%");
+        }
+        int master = c.volumePercent();
+        if (masterVolume != null) {
+            masterVolume.setProgress(master);
+        }
+        if (masterPercent != null) {
+            masterPercent.setText(master + "%");
+        }
+    }
+
+    private void maybeShowPairVolumeNotice() {
+        List<DeviceScanner.Device> selected = host.selectedDevices();
+        if (selected == null || selected.size() < 2) {
+            return;
+        }
+        if (prefs.getBoolean(PREF_PAIR_VOLUME_NOTICE, false)) {
+            return;
+        }
+        prefs.edit().putBoolean(PREF_PAIR_VOLUME_NOTICE, true).apply();
+        new GlassDialog.Builder(activity,
+                (ViewGroup) activity.findViewById(R.id.glass_backdrop))
+                .title("立体声对与独立音量")
+                .message("如果两台 HomePod 在家庭 App 里仍然是立体声对，系统会强制它们音量一致，"
+                        + "这时即便响投分开发送，实际声音也可能被接收端同步。\n\n"
+                        + "遇到这种情况，需要先在家庭 App 取消立体声。")
+                .positive("知道了", null)
+                .show();
     }
 
     private void updateVolumeLinkUi() {
@@ -309,12 +368,32 @@ public final class AudioPage {
         notificationVolume.setChecked(enabled);
         syncingNotificationVolume = false;
         updateNotificationAllVisibility(enabled);
+        updateLockscreenVolumeVisibility(enabled);
+        if (lockscreenVolume != null) {
+            boolean lockEnabled = prefs.getBoolean(CastingService.PREF_LOCKSCREEN_VOLUME, true);
+            syncingLockscreenVolume = true;
+            lockscreenVolume.setChecked(lockEnabled);
+            syncingLockscreenVolume = false;
+            lockscreenVolume.setOnCheckedChangeListener((button, checked) -> {
+                if (syncingLockscreenVolume) {
+                    return;
+                }
+                if (!checked) {
+                    prefs.edit().putBoolean(CastingService.PREF_LOCKSCREEN_VOLUME, false).apply();
+                    CastingService.refreshVolumeNotification();
+                    GlassToast.show(activity, "已关闭：锁屏不显示音量控制", false);
+                    return;
+                }
+                requestLockscreenAuthorization();
+            });
+        }
         notificationVolume.setOnCheckedChangeListener((button, checked) -> {
             if (syncingNotificationVolume) {
                 return;
             }
             prefs.edit().putBoolean(CastingService.PREF_NOTIFICATION_VOLUME, checked).apply();
             updateNotificationAllVisibility(checked);
+            updateLockscreenVolumeVisibility(checked);
             CastingService.refreshVolumeNotification();
             if (checked && !notificationsAllowed()) {
                 GlassToast.show(activity,
@@ -344,13 +423,92 @@ public final class AudioPage {
             CastingService.refreshVolumeNotification();
             GlassToast.show(activity, checked
                     ? "已开启：通知中心会显示每台设备的音量条"
-                    : "已关闭：通知中心只显示主音量", false);
+                    : "已关闭：通知中心只显示总音量", false);
         });
     }
 
     private void updateNotificationAllVisibility(boolean visible) {
         if (notificationAllVolume != null) {
             notificationAllVolume.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void updateLockscreenVolumeVisibility(boolean visible) {
+        if (lockscreenVolume != null) {
+            lockscreenVolume.setVisibility(visible ? View.VISIBLE : View.GONE);
+            I18n.translateTree(lockscreenVolume);
+        }
+    }
+
+    private void requestLockscreenAuthorization() {
+        if (activity instanceof MainActivity) {
+            ((MainActivity) activity).requestNotificationPermission(
+                    this::showLockscreenPermissionGuide,
+                    this::revertLockscreenSwitch);
+        } else if (!notificationsAllowed()) {
+            GlassToast.show(activity, "需要允许通知权限，锁屏音量控制才能使用", true);
+            revertLockscreenSwitch();
+        } else {
+            showLockscreenPermissionGuide();
+        }
+    }
+
+    private void showLockscreenPermissionGuide() {
+        if (prefs.getBoolean(PREF_LOCKSCREEN_PROMPTED, false)) {
+            enableLockscreenVolume();
+            return;
+        }
+        new GlassDialog.Builder(activity,
+                (ViewGroup) activity.findViewById(R.id.glass_backdrop))
+                .title("授权锁屏通知")
+                .message("锁屏音量控制需要允许响投的锁屏通知。\n\n"
+                        + "请进入系统通知设置，打开「锁屏通知」；否则锁屏可能不会显示音量按钮。")
+                .positive("去设置", () -> {
+                    prefs.edit()
+                            .putBoolean(PREF_LOCKSCREEN_PROMPTED, true)
+                            .putBoolean(CastingService.PREF_LOCKSCREEN_VOLUME, true)
+                            .apply();
+                    syncLockscreenSwitch(true);
+                    CastingService.refreshVolumeNotification();
+                    openNotificationSettings();
+                    GlassToast.show(activity, "已开启：请允许响投的锁屏通知", false);
+                })
+                .negative("取消", this::revertLockscreenSwitch)
+                .show();
+    }
+
+    private void enableLockscreenVolume() {
+        prefs.edit().putBoolean(CastingService.PREF_LOCKSCREEN_VOLUME, true).apply();
+        syncLockscreenSwitch(true);
+        CastingService.refreshVolumeNotification();
+        GlassToast.show(activity, "已开启：锁屏会显示音量控制", false);
+    }
+
+    private void revertLockscreenSwitch() {
+        prefs.edit().putBoolean(CastingService.PREF_LOCKSCREEN_VOLUME, false).apply();
+        syncLockscreenSwitch(false);
+        CastingService.refreshVolumeNotification();
+    }
+
+    private void syncLockscreenSwitch(boolean checked) {
+        if (lockscreenVolume == null) {
+            return;
+        }
+        syncingLockscreenVolume = true;
+        lockscreenVolume.setChecked(checked);
+        syncingLockscreenVolume = false;
+    }
+
+    private void openNotificationSettings() {
+        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName());
+        try {
+            activity.startActivity(intent);
+        } catch (Exception e) {
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -529,7 +687,7 @@ public final class AudioPage {
             return;
         }
         boolean enabled = prefs.getBoolean(
-                CastCoordinator.PREF_AUTO_SYNC_COMPENSATION, true);
+                CastCoordinator.PREF_AUTO_SYNC_COMPENSATION, false);
         syncingAutoSync = true;
         autoSync.setChecked(enabled);
         syncingAutoSync = false;
@@ -544,7 +702,9 @@ public final class AudioPage {
                 latencyStats.setText(CastCoordinator.get().syncStatus());
             }
             GlassToast.show(activity, checked
-                    ? "已开启多设备自动同步补偿"
+                    ? (CastCoordinator.get().isActive()
+                    ? "已开启自动同步补偿，正在对齐设备时延"
+                    : "已开启多设备自动同步补偿")
                     : "已关闭自动同步补偿，仅保留手动延迟", false);
         });
     }
@@ -980,21 +1140,26 @@ public final class AudioPage {
             seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override
                 public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                    if (fromUser) {
-                        pct.setText(progress + "%");
+                    if (!fromUser) {
+                        return;
                     }
+                    pct.setText(progress + "%");
+                    CastCoordinator.get().setDeviceVolumeFromUi(device.host, progress);
+                    syncLinkedRows(device.host);
                 }
 
                 @Override
                 public void onStartTrackingTouch(SeekBar bar) {
                     Haptics.press(bar);
+                    maybeShowPairVolumeNotice();
                 }
 
                 @Override
                 public void onStopTrackingTouch(SeekBar bar) {
                     int value = bar.getProgress();
-                    CastCoordinator.get().setDeviceVolume(device.host, value);
+                    CastCoordinator.get().setDeviceVolumeFromUi(device.host, value);
                     pct.setText(value + "%");
+                    syncLinkedRows(device.host);
                 }
             });
             deviceVolumeContainer.addView(block);
@@ -1049,11 +1214,19 @@ public final class AudioPage {
     }
 
     public void refresh(DeviceScanner.Device[] pair) {
+        if (autoSync != null) {
+            syncingAutoSync = true;
+            autoSync.setChecked(prefs.getBoolean(
+                    CastCoordinator.PREF_AUTO_SYNC_COMPENSATION, false));
+            syncingAutoSync = false;
+        }
         if (latencyStats != null) {
             latencyStats.setText(CastCoordinator.get().syncStatus());
         }
-        updateNotificationAllVisibility(
-                prefs.getBoolean(CastingService.PREF_NOTIFICATION_VOLUME, true));
+        boolean notificationVolume = prefs.getBoolean(
+                CastingService.PREF_NOTIFICATION_VOLUME, true);
+        updateNotificationAllVisibility(notificationVolume);
+        updateLockscreenVolumeVisibility(notificationVolume);
         updateCurrentLatency();
         List<DeviceScanner.Device> selected = host.selectedDevices();
         int selectedCount = selected == null ? 0 : selected.size();

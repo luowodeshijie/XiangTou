@@ -39,6 +39,11 @@ public final class I18n {
         add("声音", "Sound");
         add("投送", "Cast");
         add("开始投送", "Start casting");
+        add("上次投送", "Last cast");
+        add("打开响投开始投送", "Open XiangTou to start casting");
+        add("选择 HomePod 后即可投送", "Select a HomePod to start casting");
+        add("点击开始，继续投送上次设备", "Tap Start to cast to your last devices");
+        add("打开响投", "Open XiangTou");
         add("停止投送", "Stop casting");
         add("连接", "Connect");
         add("取消", "Cancel");
@@ -119,6 +124,12 @@ public final class I18n {
         add("权限", "Permissions");
         add("Root 权限", "Root permission");
         add("DLNA 投送", "DLNA casting");
+        add("直通", "Direct");
+        add("第三方直通", "Third-party direct");
+        add("正在连接（第三方直通）", "Connecting (third-party direct)");
+        add("等待第三方直通", "Waiting for third-party direct input");
+        add("第三方直通已选择：开始投送后，音乐 App 连接 http://127.0.0.1:47830 /v1/stream",
+                "Third-party direct selected: after casting starts, connect the music app to http://127.0.0.1:47830/v1/stream");
         add("诊断日志", "Diagnostic logs");
         add("日志", "Logs");
         add("收起", "Collapse");
@@ -139,19 +150,17 @@ public final class I18n {
         add("声明文本读取失败。", "Unable to read the notices.");
         add("声音光晕", "Sound Glow");
         add("声音光晕 · 等待歌曲信息", "Sound Glow · Waiting for track info");
-        add("在通知中心控制音量", "Notification-center volume");
-        add("在通知中心分别调节每台设备音量", "Per-device volume in notifications");
+        add("在通知中心控制音量", "Notification Center volume");
+        add("在通知中心分别调节每台设备音量", "Per-device volume");
         add("投送时使用音量键调节音量", "Volume keys while casting");
         add("ALAC 极致压缩", "ALAC compression");
         add("左右声道分离", "Left/right channel split");
         add("全景声 · 前左 / 前右 / 后左 / 后右（4 台）", "Spatial · Front L / Front R / Rear L / Rear R (4)");
         add("音量控制", "Volume control");
         add("全部", "All");
-        add("主从音量", "Volume linking");
         add("同步", "Sync");
         add("固定差值", "Fixed offset");
         add("按比例", "Proportional");
-        add("单独调整", "Independent");
         add("播放延迟", "Playback delay");
         add("额外缓冲", "Extra buffer");
         add("自动同步补偿（多设备）", "Auto sync (multi-device)");
@@ -335,6 +344,10 @@ public final class I18n {
         add("组合投送", "Cast as pair");
         add("分别投送", "Cast separately");
         add("分别投送提示", "Separate casting notice");
+        add("开启独立投送？", "Enable Independent Casting?");
+        add("仍要启用", "Enable anyway");
+        add("已开启独立投送：每台设备保持完整立体声", "Independent casting on: full stereo on every device");
+        add("已关闭独立投送：可重新组合立体声对", "Independent casting off: stereo pairing is available again");
         add("仍要分别投送", "Cast separately anyway");
         add("启用左右声道分离？", "Enable left/right channel split?");
         add("启用左右声道分离", "Enable left/right channel split");
@@ -350,7 +363,6 @@ public final class I18n {
         add("请先在首页选择两台 HomePod", "Select two HomePods on the home page first");
         add("切换模式会以当前各台音量为基准重新建立关系。",
                 "Switching modes rebuilds the relationship based on current device volumes.");
-        add("主从音量：", "Volume linking: ");
 
         add("停止投送 · ", "Stop casting · ");
         add("投送到 ", "Cast to ");
@@ -431,8 +443,16 @@ public final class I18n {
         add("已关闭通知中心音量控制", "Notification-center volume control disabled");
         add("已开启：通知中心会显示每台设备的音量条",
                 "Enabled: each device's volume bar will appear in notification center");
-        add("已关闭：通知中心只显示主音量",
-                "Disabled: notification center shows master volume only");
+        add("已关闭：通知中心只显示总音量",
+                "Disabled: notification center shows group volume only");
+        add("先分别拖好每台 HomePod 的音量，再选跟随方式。", "Set each HomePod's volume first, then choose a linking mode.");
+        add("· 原生：总音量取最高的那台设备，拖动时其余设备按同一比例缩放。",
+                "· Native: group volume follows the loudest device; the others scale by the same ratio.");
+        add("· 同步：总音量把所有设备设成同一数值。", "· Sync: the group volume sets all devices to the same value.");
+        add("· 固定差值：保留每台与总音量的差值，总音量变化时一起移动。", "· Fixed offset: keep each device's offset from the group volume.");
+        add("· 按比例：保留每台与总音量的比例，总音量变化时按比例缩放。", "· Proportional: keep each device's ratio to the group volume.");
+        add("· 单独调整：总音量不再联动，每台设备独立调节。", "· Independent: group volume no longer links devices; adjust each one separately.");
+        add("切换模式会以当前各台音量为基准重新建立关系。", "Switching modes rebuilds the relationship from current device volumes.");
         add("已开启：投送时音量键直接调节 HomePod",
                 "Enabled: volume keys adjust HomePod directly while casting");
         add("已关闭：音量键恢复调节本机音量",
@@ -485,7 +505,44 @@ public final class I18n {
         add("音量记忆", "Volume memory");
         add("已开启：连接后恢复上次各设备的音量", "On: restores last device volumes after connecting");
         add("已关闭：连接时使用默认音量", "Off: use default volume when connecting");
-        add("主音量", "Master volume");
+        add("主从音量", "Volume linking");
+        add("立体声对与独立音量", "Stereo pair and per-device volume");
+        add("如果两台 HomePod 在家庭 App 里仍然是立体声对，系统会强制它们音量一致，"
+                + "这时即便响投分开发送，实际声音也可能被接收端同步。",
+                "If two HomePods are still a stereo pair in the Home app, the system forces their "
+                        + "volumes to match, so the receiver may sync them even when XiangTou sends "
+                        + "separate values.");
+        add("遇到这种情况，需要先在家庭 App 取消立体声。",
+                "In that case, unpair the stereo pair in the Home app first.");
+
+        add("在锁屏控制音量", "Volume on Lock Screen");
+        add("授权锁屏通知", "Allow lock-screen notifications");
+        add("锁屏音量控制需要允许响投的锁屏通知。",
+                "Lock-screen volume needs XiangTou lock-screen notifications.");
+        add("请进入系统通知设置，打开「锁屏通知」；否则锁屏可能不会显示音量按钮。",
+                "Open notification settings and turn on Lock Screen Notifications, "
+                        + "otherwise the volume buttons may not appear on the lock screen.");
+        add("已开启：请允许响投的锁屏通知",
+                "On: allow XiangTou lock-screen notifications");
+        add("已开启：锁屏会显示音量控制",
+                "On: volume control appears on the lock screen");
+        add("已关闭：锁屏不显示音量控制",
+                "Off: no volume control on the lock screen");
+        add("需要允许通知权限，锁屏音量控制才能使用",
+                "Notification permission is required for lock-screen volume");
+
+        add("上一首", "Previous");
+        add("下一首", "Next");
+        add("暂停", "Pause");
+        add("播放", "Play");
+        add("通知中心音量: ", "Notification volume: ");
+        add("通知栏总音量: ", "Group volume: ");
+        add("通知栏设备音量: ", "Device volume: ");
+        add("系统媒体输出: ", "System media output: ");
+        add("主从音量：", "Volume linking: ");
+        add("单独调整", "Independent");
+        add("总音量", "Group volume");
+        add("原生", "Native");
         add("设备音量", "Device volume");
         add("暂无可调设备", "No adjustable devices");
         add("减小音量", "Decrease volume");
@@ -544,11 +601,6 @@ public final class I18n {
         add("运行日志已开启", "Runtime logs enabled");
         add("运行日志已关闭", "Runtime logs disabled");
         add("组播锁获取失败：", "Failed to acquire multicast lock: ");
-        add("先分别拖好每台 HomePod 的音量，再选跟随方式。", "Set each HomePod's volume first, then choose a linking mode.");
-        add("· 同步：主音量同时把所有设备设成同一数值。", "· Sync: the master sets all devices to the same value.");
-        add("· 固定差值：保留每台与主音量的差值，主音量变化时一起移动。", "· Fixed offset: keep each device's offset from the master.");
-        add("· 按比例：保留每台与主音量的比例，主音量变化时按比例缩放。", "· Proportional: keep each device's ratio to the master.");
-        add("· 单独调整：主音量不再联动，每台设备独立调节。", "· Independent: the master no longer links devices; adjust each one separately.");
         add("极致 · 基于当前网络", "Auto · Current network");
         add("基于当前网络性能", "Based on network");
         add("，正在重新分配声道", ", reassigning channels");
@@ -965,6 +1017,11 @@ public final class I18n {
     }
 
     private static String longPrefix(String text) {
+        if (text.startsWith("开启后，响投不会再将两台 HomePod 自动组成 App 内的立体声对")) {
+            return "When enabled, XiangTou will no longer combine two HomePods into a stereo pair inside the app. Each device will stay independent and output full stereo.\n\n"
+                    + "Note: if the two HomePods are still paired as a stereo pair in the Apple Home app, the receiver may still split audio by left and right channels, so this option may not work as expected. "
+                    + "To enable it anyway, unpair the stereo pair in the Home app first.";
+        }
         if (text.contains("已在「家庭」App 中组成立体声对。")) {
             return "The two HomePods are paired as a stereo pair in the Home app.\n\n"
                     + "Do you also want to combine them as one speaker pair in XiangTou? "

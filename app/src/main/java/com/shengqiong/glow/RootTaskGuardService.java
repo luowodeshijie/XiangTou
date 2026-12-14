@@ -37,7 +37,6 @@ public final class RootTaskGuardService extends Service {
     @Override
     public void onDestroy() {
 
-
         Diag.log("root-guard", "任务守卫销毁，保留投送");
         super.onDestroy();
     }

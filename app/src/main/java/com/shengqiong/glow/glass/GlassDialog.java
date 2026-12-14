@@ -3,6 +3,7 @@ package com.shengqiong.glow.glass;
 import com.shengqiong.glow.ThemeMode;
 
 import android.app.Activity;
+import java.lang.ref.WeakReference;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
@@ -22,6 +23,7 @@ import android.widget.TextView;
 import com.shengqiong.glow.I18n;
 import com.shengqiong.glow.R;
 
+import java.util.ArrayList;
 import java.util.function.IntConsumer;
 
 public final class GlassDialog extends Dialog {
@@ -40,6 +42,7 @@ public final class GlassDialog extends Dialog {
         private String[] items;
         private IntConsumer itemAction;
         private boolean cancelable = true;
+        private boolean itemsFirst;
 
         public Builder(Activity activity, ViewGroup backdrop) {
             this.activity = activity;
@@ -91,6 +94,11 @@ public final class GlassDialog extends Dialog {
             return this;
         }
 
+        public Builder itemsFirst() {
+            itemsFirst = true;
+            return this;
+        }
+
         public Builder cancelable(boolean value) {
             cancelable = value;
             return this;
@@ -116,6 +124,8 @@ public final class GlassDialog extends Dialog {
     private final String[] items;
     private final IntConsumer itemAction;
     private final boolean cancelable;
+    private final boolean itemsFirst;
+    private static final ArrayList<WeakReference<GlassDialog>> LIVE = new ArrayList<>();
     private GlassCard card;
     private boolean dismissing;
 
@@ -134,6 +144,7 @@ public final class GlassDialog extends Dialog {
         this.items = b.items;
         this.itemAction = b.itemAction;
         this.cancelable = b.cancelable;
+        this.itemsFirst = b.itemsFirst;
         setCanceledOnTouchOutside(cancelable);
         setCancelable(cancelable);
     }
@@ -169,15 +180,28 @@ public final class GlassDialog extends Dialog {
         this.card = card;
         card.setGlassRadiusDp(28f);
         card.setGlassTint(0xFFFFFFFF, dark ? 0.10f : 0.12f);
-        card.setElevation(dp(18));
         if (backdrop != null) {
             card.bind(backdrop);
         }
 
+        LinearLayout column = new LinearLayout(activity);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(22), dp(22), dp(22), dp(18));
+
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(22), dp(22), dp(22), dp(18));
-        card.addView(body, new FrameLayout.LayoutParams(
+        int cardMax = activity.getResources().getDisplayMetrics().heightPixels - dp(144);
+        MaxHeightScrollView bodyScroll = new MaxHeightScrollView(activity,
+                Math.max(dp(180), cardMax - dp(116)));
+        bodyScroll.setFillViewport(false);
+        bodyScroll.setVerticalScrollBarEnabled(false);
+        bodyScroll.setHorizontalScrollBarEnabled(false);
+        bodyScroll.setVerticalFadingEdgeEnabled(false);
+        bodyScroll.setHorizontalFadingEdgeEnabled(false);
+        bodyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        bodyScroll.addView(body, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        column.addView(bodyScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         if (iconRes != 0) {
@@ -197,10 +221,16 @@ public final class GlassDialog extends Dialog {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
+        if (itemsFirst && items != null && items.length > 0) {
+            body.addView(buildItemsList(primaryColor, dark), itemsLayoutParams());
+        }
+
         if (message != null && !message.isEmpty()) {
-            MaxHeightScrollView scroll = new MaxHeightScrollView(activity);
+            MaxHeightScrollView scroll = new MaxHeightScrollView(activity, 0);
             scroll.setFillViewport(false);
             scroll.setVerticalScrollBarEnabled(false);
+            scroll.setVerticalFadingEdgeEnabled(false);
+            scroll.setHorizontalFadingEdgeEnabled(false);
             scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
             TextView messageView = makeText(message, 13, secondaryColor, false);
             messageView.setLineSpacing(dp(4), 1f);
@@ -219,34 +249,8 @@ public final class GlassDialog extends Dialog {
             body.addView(content, lp);
         }
 
-        if (items != null && items.length > 0) {
-            LinearLayout list = new LinearLayout(activity);
-            list.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            listLp.topMargin = dp(12);
-            body.addView(list, listLp);
-            for (int i = 0; i < items.length; i++) {
-                final int index = i;
-                GlassButton row = new GlassButton(activity);
-                row.setText(items[i]);
-                row.setTextSize(14);
-                row.setTextColor(primaryColor);
-                row.setPadding(dp(16), 0, dp(16), 0);
-                row.setContentGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                row.setGlassTint(0xFFFFFFFF, dark ? 0.08f : 0.10f);
-                row.bind(backdrop);
-                row.setOnClickListener(v -> {
-                    dismiss();
-                    if (itemAction != null) {
-                        itemAction.accept(index);
-                    }
-                });
-                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-                rowLp.bottomMargin = dp(3);
-                list.addView(row, rowLp);
-            }
+        if (!itemsFirst && items != null && items.length > 0) {
+            body.addView(buildItemsList(primaryColor, dark), itemsLayoutParams());
         }
 
         LinearLayout buttons = new LinearLayout(activity);
@@ -254,8 +258,8 @@ public final class GlassDialog extends Dialog {
         buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams buttonsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonsLp.topMargin = dp(18);
-        body.addView(buttons, buttonsLp);
+        buttonsLp.topMargin = dp(16);
+        column.addView(buttons, buttonsLp);
 
         if (negativeText != null && !negativeText.isEmpty()) {
             GlassButton negative = new GlassButton(activity);
@@ -296,12 +300,15 @@ public final class GlassDialog extends Dialog {
         }
 
         if (buttons.getChildCount() == 0) {
-            body.removeView(buttons);
+            column.removeView(buttons);
         }
 
+        LIVE.add(new WeakReference<>(this));
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cardLp.gravity = Gravity.CENTER;
+        card.addView(column, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(card, cardLp);
         setContentView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -326,6 +333,7 @@ public final class GlassDialog extends Dialog {
         if (dismissing) {
             return;
         }
+        unregister();
         if (card != null && card.getParent() != null && isShowing()) {
             dismissing = true;
             GlassCard closing = card;
@@ -348,6 +356,59 @@ public final class GlassDialog extends Dialog {
         }
     }
 
+    public static void refreshVisible(Activity activity) {
+        ArrayList<WeakReference<GlassDialog>> stale = new ArrayList<>();
+        for (WeakReference<GlassDialog> ref : new ArrayList<>(LIVE)) {
+            GlassDialog dialog = ref.get();
+            if (dialog == null || dialog.dismissing) {
+                stale.add(ref);
+                continue;
+            }
+            if (dialog.activity != activity || !dialog.isShowing()) {
+                continue;
+            }
+            ViewGroup backdrop = activity.findViewById(R.id.glass_backdrop);
+            dialog.refreshBackdropTree(backdrop);
+        }
+        LIVE.removeAll(stale);
+    }
+
+    private void refreshBackdropTree(ViewGroup backdrop) {
+        View decor = getWindow() == null ? null : getWindow().peekDecorView();
+        if (decor == null) {
+            return;
+        }
+        applyBackdrop(decor, backdrop);
+    }
+
+    private void applyBackdrop(View view, ViewGroup backdrop) {
+        if (view instanceof LiquidGlass) {
+            LiquidGlass glass = (LiquidGlass) view;
+            if (backdrop != null) {
+                glass.init(backdrop);
+            }
+            glass.markBackdropDirty();
+            return;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyBackdrop(group.getChildAt(i), backdrop);
+            }
+        }
+    }
+
+    private void unregister() {
+        ArrayList<WeakReference<GlassDialog>> stale = new ArrayList<>();
+        for (WeakReference<GlassDialog> ref : LIVE) {
+            GlassDialog dialog = ref.get();
+            if (dialog == null || dialog == this) {
+                stale.add(ref);
+            }
+        }
+        LIVE.removeAll(stale);
+    }
+
     private TextView makeText(String text, int sp, int color, boolean semibold) {
         TextView view = new TextView(activity);
         view.setText(text);
@@ -362,19 +423,57 @@ public final class GlassDialog extends Dialog {
         return view;
     }
 
+    private LinearLayout.LayoutParams itemsLayoutParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(itemsFirst ? 4 : 12);
+        lp.bottomMargin = dp(itemsFirst ? 6 : 0);
+        return lp;
+    }
+
+    private LinearLayout buildItemsList(int primaryColor, boolean dark) {
+        LinearLayout list = new LinearLayout(activity);
+        list.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < items.length; i++) {
+            final int index = i;
+            GlassButton row = new GlassButton(activity);
+            row.setText(items[i]);
+            row.setTextSize(14);
+            row.setTextColor(primaryColor);
+            row.setPadding(dp(16), 0, dp(16), 0);
+            row.setContentGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            row.setGlassTint(0xFFFFFFFF, dark ? 0.08f : 0.10f);
+            row.bind(backdrop);
+            row.setOnClickListener(v -> {
+                dismiss();
+                if (itemAction != null) {
+                    itemAction.accept(index);
+                }
+            });
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+            rowLp.bottomMargin = dp(3);
+            list.addView(row, rowLp);
+        }
+        return list;
+    }
+
     private int dp(float value) {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }
 
     private static final class MaxHeightScrollView extends ScrollView {
-        MaxHeightScrollView(Context context) {
+        private final int maxHeightPx;
+
+        MaxHeightScrollView(Context context, int maxHeightPx) {
             super(context);
+            this.maxHeightPx = maxHeightPx > 0 ? maxHeightPx
+                    : Math.round(320 * getResources().getDisplayMetrics().density);
         }
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int maxHeight = Math.round(320 * getResources().getDisplayMetrics().density);
-            int maxSpec = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
+            int maxSpec = MeasureSpec.makeMeasureSpec(maxHeightPx, MeasureSpec.AT_MOST);
             super.onMeasure(widthMeasureSpec, maxSpec);
         }
     }

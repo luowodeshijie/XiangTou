@@ -108,7 +108,6 @@ public final class AudioBuffer {
         return count / 2 + pendingSilenceFrames;
     }
 
-
     public synchronized int dropOldestFrames(int frames) {
         if (frames <= 0) {
             return 0;

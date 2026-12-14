@@ -77,6 +77,12 @@ class AirPlaySession(
     private var stopRequested = false
 
     @Volatile
+    private var pauseRequested = false
+
+    @Volatile
+    private var paused = false
+
+    @Volatile
     private var targetSyncOffsetMs: Long = 0L
 
     @Volatile
@@ -90,6 +96,9 @@ class AirPlaySession(
 
     @Volatile
     private var dmapMetadataEnabled: Boolean = true
+
+    @Volatile
+    private var dmapArtworkEnabled: Boolean = false
 
     @Volatile
     private var senderSupportsRelay: Boolean = false
@@ -196,8 +205,41 @@ class AirPlaySession(
         dmapMetadataEnabled = enabled
     }
 
+    fun setDmapArtworkEnabled(enabled: Boolean) {
+        dmapArtworkEnabled = enabled
+    }
+
     fun requestStop() {
         stopRequested = true
+        pauseRequested = false
+    }
+
+    fun requestPause() {
+        pauseRequested = true
+    }
+
+    fun requestResume() {
+        pauseRequested = false
+    }
+
+    private fun sendPauseTeardown(): Boolean {
+        return try {
+            val body = BplistWriter.write(mapOf(
+                "streams" to listOf(mapOf(
+                    "streamID" to 0,
+                    "type" to 0x60,
+                )),
+            ))
+            val resp = rtsp(
+                "TEARDOWN", rtspUri, body,
+                "application/x-apple-binary-plist",
+            )
+            ProtocolLog.log("[$TAG] pause TEARDOWN -> ${resp.status}")
+            resp.status / 100 == 2
+        } catch (e: Exception) {
+            ProtocolLog.log("[$TAG] pause TEARDOWN failed: ${e.message}")
+            false
+        }
     }
 
     fun setSyncOffsetMs(offsetMs: Long) {
@@ -519,8 +561,18 @@ class AirPlaySession(
             var metaStatus: Int? = null
             var artStatus: Int? = null
             if (!dmapMetadataEnabled) {
-                ProtocolLog.log(
-                    "[$TAG] DMAP metadata skipped on HomeKit member (keep glow)")
+                if (dmapArtworkEnabled && art != null && art.isNotEmpty()) {
+                    val resp = sendDmap(art, artType)
+                    artStatus = resp.status
+                    ProtocolLog.log(
+                        "[$TAG] SET_PARAMETER artwork-only (${art.size}B) -> ${resp.status}")
+                    if (isPlaceholder && PlaceholderPolicy.isRefusal(artStatus)) {
+                        notePlaceholderRefused(artStatus)
+                    }
+                } else {
+                    ProtocolLog.log(
+                        "[$TAG] DMAP metadata skipped on HomeKit member (keep glow)")
+                }
             } else {
                 val body = DmapTag.metadataBody(
                     meta.title, meta.artist, meta.album,
@@ -981,85 +1033,35 @@ class AirPlaySession(
                 volumeListener?.invoke(probedDb)
             }
 
-            ProtocolLog.log("[$TAG] audio step 5: stream SETUP (bplist)")
-            val latencyMaxFrames = when {
-                ultraMode -> sampleRate * 800 / 1000
-                weakNetworkMode -> sampleRate * 3
-                else -> sampleRate * 2
+            val firstSetup = setupAudioStream(controlPort)
+            var setup = firstSetup
+            var resumed = false
+            while (!stopRequested) {
+                currentRtpTime = setup.startTs.toLong()
+                ProtocolLog.log(
+                    "[$TAG] audio stream start: ssrc=${setup.ssrc} ts0=${setup.startTs} " +
+                        "resume=$resumed")
+                streamAudio(
+                    audioSock, controlSock, timingSock,
+                    setup.dataPort, setup.controlPort, setup.ssrc,
+                    setup.startTs, setup.latency, resumed,
+                )
+                if (stopRequested || !paused) break
+                while (pauseRequested && !stopRequested) {
+                    try {
+                        Thread.sleep(25L)
+                    } catch (e: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+                if (stopRequested) break
+                paused = false
+                pcm.discardBuffered()
+                ProtocolLog.log("[$TAG] resume: stream SETUP again")
+                setup = setupAudioStream(controlPort)
+                resumed = true
             }
-
-            val latencyMinFrames = when {
-
-
-                ultraMode -> (AudioRtp.ultraLatencyFor(sampleRate, ultraMultiDevice)
-                        - sampleRate * 20 / 1000).coerceAtLeast(sampleRate / 20)
-                else -> sampleRate / 4
-            }
-            val streamPlist = BplistWriter.write(mapOf(
-                "streams" to listOf(mapOf(
-                    "audioFormat" to 0x40000,
-                    "audioMode" to "default",
-                    "controlPort" to controlPort,
-                    "ct" to 2,
-                    "isMedia" to true,
-                    "latencyMax" to latencyMaxFrames,
-                    "latencyMin" to latencyMinFrames,
-                    "shk" to audioKey,
-                    "spf" to 352,
-                    "sr" to sampleRate,
-                    "type" to 0x60,
-                    "supportsDynamicStreamID" to false,
-                    "streamConnectionID" to sessionId.toLong(),
-                )),
-            ))
-            val streamResp = rtsp(
-                "SETUP", rtspUri, streamPlist,
-                "application/x-apple-binary-plist",
-                emptyMap(),
-            )
-            ProtocolLog.log(
-                "[$TAG] stream SETUP -> ${streamResp.status} (body ${streamResp.body.size}B)")
-            if (streamResp.status / 100 != 2) {
-                throw AudioProbeFailed(
-                    "audio stream SETUP",
-                    "status ${streamResp.status} body=${streamResp.body.size}B")
-            }
-            val streamRoot = BplistReader.read(streamResp.body) as? BplistReader.Val.Dict
-                ?: throw AudioProbeFailed("audio stream SETUP", "response not a bplist dict")
-            val s0 = (streamRoot.arr("streams")?.list?.firstOrNull()
-                as? BplistReader.Val.Dict)
-                ?: throw AudioProbeFailed("audio stream SETUP", "no streams array")
-            ProtocolLog.log("[$TAG] SETUP stream keys=${s0.map.keys.joinToString(",")}")
-            val negotiatedLatencyFrames = s0.int("latency")?.toInt()
-                ?.takeIf { it > 0 && it < sampleRate * 5 }
-                ?: protocolLatencyFrames
-            ProtocolLog.log(
-                "[$TAG] SETUP latency: requested=${protocolLatencyFrames} " +
-                    "negotiated=$negotiatedLatencyFrames frames " +
-                    "(${negotiatedLatencyFrames * 1000L / sampleRate}ms)")
-            val dataPort = ((s0.int("dataPort")?.toInt() ?: 0) and 0xFFFF)
-            var serverControlPort = ((s0.int("controlPort")?.toInt() ?: 0) and 0xFFFF)
-            if (dataPort == 0) throw AudioProbeFailed("audio stream SETUP", "no dataPort")
-            if (serverControlPort == 0) serverControlPort = dataPort
-            ProtocolLog.log(
-                "[$TAG] stream SETUP ok, dataPort=$dataPort controlPort=$serverControlPort")
-
-            val ssrc = if (ssrcOverride >= 0L) ssrcOverride and 0xFFFFFFFFL
-            else Random.nextInt().toLong() and 0xFFFFFFFFL
-
-            val startTs = negotiatedLatencyFrames.toULong()
-            currentRtpTime = startTs.toLong()
-            ProtocolLog.log(
-                "[$TAG] protocol latency=${negotiatedLatencyFrames * 1000L / sampleRate}ms " +
-                    "native=$nativeMode weakNetwork=$weakNetworkMode " +
-                    "performance=$performanceMode ultra=$ultraMode " +
-                    "multi=$ultraMultiDevice")
-            ProtocolLog.log("[$TAG] audio step 6: streaming live PCM (ssrc=$ssrc ts0=$startTs)")
-            streamAudio(
-                audioSock, controlSock, timingSock,
-                dataPort, serverControlPort, ssrc, startTs, negotiatedLatencyFrames,
-            )
-
             ProtocolLog.log("[$TAG] audio step 7: TEARDOWN")
             try {
                 val td = rtsp("TEARDOWN", rtspUri, ByteArray(0), null)
@@ -1079,6 +1081,82 @@ class AirPlaySession(
             try { controlSock?.close() } catch (_: Exception) {}
             try { timingSock?.close() } catch (_: Exception) {}
         }
+    }
+
+    private fun setupAudioStream(controlPort: Int): StreamSetup {
+                ProtocolLog.log("[$TAG] stream SETUP (bplist)")
+                val latencyMaxFrames = when {
+                    ultraMode -> sampleRate * 800 / 1000
+                    weakNetworkMode -> sampleRate * 3
+                    else -> sampleRate * 2
+                }
+
+                val latencyMinFrames = when {
+
+                    ultraMode -> (AudioRtp.ultraLatencyFor(sampleRate, ultraMultiDevice)
+                            - sampleRate * 20 / 1000).coerceAtLeast(sampleRate / 20)
+                    else -> sampleRate / 4
+                }
+                val streamPlist = BplistWriter.write(mapOf(
+                    "streams" to listOf(mapOf(
+                        "audioFormat" to 0x40000,
+                        "audioMode" to "default",
+                        "controlPort" to controlPort,
+                        "ct" to 2,
+                        "isMedia" to true,
+                        "latencyMax" to latencyMaxFrames,
+                        "latencyMin" to latencyMinFrames,
+                        "shk" to audioKey,
+                        "spf" to 352,
+                        "sr" to sampleRate,
+                        "type" to 0x60,
+                        "supportsDynamicStreamID" to false,
+                        "streamConnectionID" to sessionId.toLong(),
+                    )),
+                ))
+                val streamResp = rtsp(
+                    "SETUP", rtspUri, streamPlist,
+                    "application/x-apple-binary-plist",
+                    emptyMap(),
+                )
+                ProtocolLog.log(
+                    "[$TAG] stream SETUP -> ${streamResp.status} (body ${streamResp.body.size}B)")
+                if (streamResp.status / 100 != 2) {
+                    throw AudioProbeFailed(
+                        "audio stream SETUP",
+                        "status ${streamResp.status} body=${streamResp.body.size}B")
+                }
+                val streamRoot = BplistReader.read(streamResp.body) as? BplistReader.Val.Dict
+                    ?: throw AudioProbeFailed("audio stream SETUP", "response not a bplist dict")
+                val s0 = (streamRoot.arr("streams")?.list?.firstOrNull()
+                    as? BplistReader.Val.Dict)
+                    ?: throw AudioProbeFailed("audio stream SETUP", "no streams array")
+                ProtocolLog.log("[$TAG] SETUP stream keys=${s0.map.keys.joinToString(",")}")
+                val negotiatedLatencyFrames = s0.int("latency")?.toInt()
+                    ?.takeIf { it > 0 && it < sampleRate * 5 }
+                    ?: protocolLatencyFrames
+                ProtocolLog.log(
+                    "[$TAG] SETUP latency: requested=${protocolLatencyFrames} " +
+                        "negotiated=$negotiatedLatencyFrames frames " +
+                        "(${negotiatedLatencyFrames * 1000L / sampleRate}ms)")
+                val dataPort = ((s0.int("dataPort")?.toInt() ?: 0) and 0xFFFF)
+                var serverControlPort = ((s0.int("controlPort")?.toInt() ?: 0) and 0xFFFF)
+                if (dataPort == 0) throw AudioProbeFailed("audio stream SETUP", "no dataPort")
+                if (serverControlPort == 0) serverControlPort = dataPort
+                ProtocolLog.log(
+                    "[$TAG] stream SETUP ok, dataPort=$dataPort controlPort=$serverControlPort")
+
+                val ssrc = if (ssrcOverride >= 0L) ssrcOverride and 0xFFFFFFFFL
+                else Random.nextInt().toLong() and 0xFFFFFFFFL
+
+                val startTs = negotiatedLatencyFrames.toULong()
+                currentRtpTime = startTs.toLong()
+                ProtocolLog.log(
+                    "[$TAG] protocol latency=${negotiatedLatencyFrames * 1000L / sampleRate}ms " +
+                        "native=$nativeMode weakNetwork=$weakNetworkMode " +
+                        "performance=$performanceMode ultra=$ultraMode " +
+                        "multi=$ultraMultiDevice")
+                return StreamSetup(dataPort, serverControlPort, ssrc, startTs, negotiatedLatencyFrames)
     }
 
     private fun bplistVolumeDb(root: BplistReader.Val.Dict): Float? {
@@ -1341,6 +1419,7 @@ class AirPlaySession(
         ssrc: Long,
         startTs: ULong,
         latencyFrames: Int,
+        resumed: Boolean = false,
     ) {
         val serverAddr = InetSocketAddress(host, dataPort)
         val serverControlAddr = InetSocketAddress(host, serverControlPort)
@@ -1384,21 +1463,23 @@ class AirPlaySession(
                 }
             }
 
-            startGate?.arrive()
-            if (peerAddresses.size >= 2) {
-                startGate?.awaitAllReady(8000L)
-                sendSetPeers()
+            if (!resumed) {
+                startGate?.arrive()
+                if (peerAddresses.size >= 2) {
+                    startGate?.awaitAllReady(8000L)
+                    sendSetPeers()
+                }
             }
             val epochNtp = when {
-                startGate != null -> startGate.awaitStart().let {
+                !resumed && startGate != null -> startGate.awaitStart().let {
                     if (it != 0L) it.toULong() else AudioRtp.ntpNow()
                 }
-                epochNtpOverride != 0L -> epochNtpOverride.toULong()
-                ultraMode -> {
+                !resumed && epochNtpOverride != 0L -> epochNtpOverride.toULong()
+                !resumed && ultraMode -> {
 
                     AudioRtp.addMillis(AudioRtp.ntpNow(), 320L)
                 }
-                performanceMode -> {
+                !resumed && performanceMode -> {
 
                     AudioRtp.addMillis(AudioRtp.ntpNow(), 2200L)
                 }
@@ -1412,8 +1493,8 @@ class AirPlaySession(
                     sampleRate,
                 )
 
-            val hasSharedEpoch = startGate != null || epochNtpOverride != 0L ||
-                performanceMode || ultraMode
+            val hasSharedEpoch = !resumed && (startGate != null || epochNtpOverride != 0L ||
+                performanceMode || ultraMode)
             fun makeSync0(): ByteArray =
                 AudioRtp.syncPacket(
                     true, startTs.toLong(), latencyFrames.toLong(), syncNtpFor(startTs))
@@ -1495,7 +1576,6 @@ class AirPlaySession(
             var silenceSent = 0L
             var lastSentPacket: ByteArray? = null
 
-
             var redundancyActive = false
             var redundancyUntilMs = 0L
             var lastRedundancyCheckMs = System.currentTimeMillis()
@@ -1513,6 +1593,13 @@ class AirPlaySession(
             LatencyStats.reset()
             onStreaming()
             while (!stopRequested) {
+                if (pauseRequested) {
+                    paused = true
+                    pcm.discardBuffered()
+                    sendPauseTeardown()
+                    ProtocolLog.log("[$TAG] paused audio stream")
+                    return
+                }
                 if (pending == null) {
                     if (pcm.finished) break
                     pending = pcm.nextInterleaved()
@@ -1558,7 +1645,6 @@ class AirPlaySession(
                     }
                     if (backlog.size > backlogLimit) backlog.remove(backlog.keys.first())
                     if (redundancyActive) {
-
 
                         val prev = lastSentPacket
                         if (prev != null) {
@@ -1720,4 +1806,11 @@ class AirPlaySession(
                     "silencePackets=$silenceSent redundantPackets=$redundantPacketsSent")
         }
     }
+    private data class StreamSetup(
+        val dataPort: Int,
+        val controlPort: Int,
+        val ssrc: Long,
+        val startTs: ULong,
+        val latency: Int,
+    )
 }

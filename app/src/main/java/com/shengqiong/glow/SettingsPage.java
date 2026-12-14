@@ -313,6 +313,7 @@ public final class SettingsPage {
                 .items(new String[]{"跟随系统", "简体中文", "English"}, which -> {
                     if (which != current) {
                         AppLanguage.set(activity, which);
+                        CastWidgetProvider.refresh(activity);
                         activity.getSharedPreferences("shengqiong", Activity.MODE_PRIVATE)
                                 .edit().putInt("restore_tab", 3).apply();
                         GlassToast.show(activity,

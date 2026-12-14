@@ -296,6 +296,7 @@ public final class CastTileService extends TileService {
                 .putExtra(CastingService.EXTRA_ROOT,
                         !dlnaMode && sourceMode == SourceMode.ROOT)
                 .putExtra(CastingService.EXTRA_DLNA, dlnaMode)
+                .putExtra(CastingService.EXTRA_SOURCE_MODE, sourceMode)
                 .putExtra(CastingService.EXTRA_LATENCY, delayMs * 44100 / 1000)
                 .putExtra(CastingService.EXTRA_GLOW, prefs.getBoolean(PREF_GLOW, true));
 

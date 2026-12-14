@@ -7,7 +7,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
 
-
 public final class AirPlayPairingStore {
 
     private static final String PREFS = "shengqiong";
@@ -60,7 +59,6 @@ public final class AirPlayPairingStore {
         }
         editor.apply();
     }
-
 
     public static long blockedUntil(Context context, String host, String identity) {
         if (context == null || host == null || host.isEmpty()) {

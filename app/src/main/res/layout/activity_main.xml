@@ -234,6 +234,27 @@
                     android:tint="@color/text_secondary" />
             </LinearLayout>
 
+            <com.shengqiong.glow.glass.GlassSwitch
+                android:id="@+id/chk_independent_cast"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_liquid_tile"
+                android:drawableStart="@drawable/ic_homepod_multi"
+                android:drawablePadding="10dp"
+                android:drawableTint="@color/text"
+                android:fontFamily="@font/noto_sans_sc_bold"
+                android:gravity="start|center_vertical"
+                android:minHeight="52dp"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="64dp"
+                android:paddingBottom="8dp"
+                android:text="独立投送"
+                android:textColor="@color/text"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
             <com.shengqiong.glow.glass.GlassCard
                 android:id="@+id/stereo_pair_card"
                 android:layout_width="match_parent"

@@ -1,5 +1,6 @@
 package com.shengqiong.glow;
 
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -37,6 +38,12 @@ public class CastingService extends Service {
             "com.shengqiong.glow.oss.action.VOLUME_DOWN";
     public static final String ACTION_DEVICE_VOLUME =
             "com.shengqiong.glow.oss.action.DEVICE_VOLUME";
+    public static final String ACTION_TOGGLE =
+            "com.shengqiong.glow.oss.action.TOGGLE";
+    public static final String ACTION_PREVIOUS =
+            "com.shengqiong.glow.oss.action.PREVIOUS";
+    public static final String ACTION_NEXT =
+            "com.shengqiong.glow.oss.action.NEXT";
     public static final String EXTRA_VOLUME_HOST = "volume_host";
     public static final String MASTER_VOLUME_HOST = "__master_volume__";
     public static final String EXTRA_VOLUME_DELTA = "volume_delta";
@@ -46,6 +53,8 @@ public class CastingService extends Service {
             "notification_volume_enabled";
     public static final String PREF_NOTIFICATION_VOLUME_ALL =
             "notification_volume_all_enabled";
+    public static final String PREF_LOCKSCREEN_VOLUME =
+            "lockscreen_volume_enabled";
     public static final String PREF_VOLUME_KEY_CONTROL =
             "volume_key_control_enabled";
     public static final String PREF_ALAC_COMPRESSION =
@@ -62,6 +71,7 @@ public class CastingService extends Service {
     public static final String EXTRA_SHIZUKU = "shizuku_audio";
     public static final String EXTRA_ROOT = "root_audio";
     public static final String EXTRA_DLNA = "dlna_audio";
+    public static final String EXTRA_SOURCE_MODE = "source_mode";
     public static final String EXTRA_RESULT_CODE = "result_code";
     public static final String EXTRA_RESULT_DATA = "result_data";
     public static final String EXTRA_LATENCY = "latency";
@@ -74,7 +84,9 @@ public class CastingService extends Service {
 
     public static volatile boolean RUNNING;
 
-    private static final String CHANNEL_ID = "shengqiong_casting";
+    private static final String CHANNEL_ID = "shengqiong_casting_v2";
+    private static final String LEGACY_CHANNEL_ID = "shengqiong_casting";
+    private static final String PREF_CHANNEL_V2 = "notification_channel_v2";
     private static final int NOTIFICATION_ID = 0x0A1C;
     private static WeakReference<CastingService> INSTANCE =
             new WeakReference<>(null);
@@ -83,8 +95,6 @@ public class CastingService extends Service {
     private MediaProjection projection;
     private MediaProjection.Callback projectionCallback;
     private CastMediaSession mediaSession;
-    private volatile boolean rootMode;
-    private volatile boolean shizukuMode;
     private volatile boolean dlnaMode;
     private volatile boolean cleanedUp;
     private int pushCount;
@@ -92,14 +102,21 @@ public class CastingService extends Service {
     private final Runnable progressTicker = new Runnable() {
         @Override
         public void run() {
-            CastMediaSession session = mediaSession;
-            if (session == null || !CastCoordinator.get().isActive()) {
+            if (!CastCoordinator.get().isActive()) {
                 return;
             }
+            CastMediaSession session = mediaSession;
             CastCoordinator c = CastCoordinator.get();
-            session.updateProgress(c.isSourcePlaying(),
-                    c.metaPositionMs(),
-                    c.metaDurationMs());
+            if (session != null) {
+                session.updateProgress(c.isSourcePlaying(),
+                        c.metaPositionMs(),
+                        c.metaDurationMs());
+            }
+            boolean locked = isKeyguardLocked();
+            if (locked != lastKeyguardLocked) {
+                lastKeyguardLocked = locked;
+                updateNotification();
+            }
             pushCount++;
             if (c.isDlnaProgress() && pushCount % 40 == 0) {
                 c.pushDlnaProgress();
@@ -108,6 +125,7 @@ public class CastingService extends Service {
         }
     };
     private volatile boolean foregroundStarted;
+    private volatile boolean lastKeyguardLocked;
     private String notificationName;
     private WifiManager.WifiLock lowLatencyWifiLock;
     private PowerManager.WakeLock cpuWakeLock;
@@ -136,22 +154,19 @@ public class CastingService extends Service {
             if (CastCoordinator.get().isActive()
                     && !CastCoordinator.get().isStarting()) {
                 int direction = ACTION_VOLUME_UP.equals(intent.getAction()) ? 5 : -5;
-                int next = Math.max(0, Math.min(100,
-                        CastCoordinator.get().volumePercent() + direction));
-                if (notificationAllVolumeEnabled()) {
-                    if (CastCoordinator.get().volumeLinkMode()
-                            == CastCoordinator.VOLUME_LINK_INDEPENDENT) {
-                        CastCoordinator.get().adjustMasterVolumeFixed(direction);
-                    } else {
-                        CastCoordinator.get().setAllVolumes(next);
-                    }
+                if (CastCoordinator.get().volumeLinkMode()
+                        == CastCoordinator.VOLUME_LINK_INDEPENDENT) {
+                    CastCoordinator.get().adjustMasterVolumeFixed(direction);
                 } else {
+                    int next = Math.max(0, Math.min(100,
+                            CastCoordinator.get().volumePercent() + direction));
                     CastCoordinator.get().setVolume(next);
                 }
                 if (mediaSession != null) {
                     mediaSession.refreshVolume();
                 }
-                Diag.log("service", "通知中心音量: " + next + "%");
+                Diag.log("service", "通知中心音量: "
+                        + CastCoordinator.get().volumePercent() + "%");
             }
             return START_NOT_STICKY;
         }
@@ -161,14 +176,40 @@ public class CastingService extends Service {
                 String host = intent.getStringExtra(EXTRA_VOLUME_HOST);
                 int delta = intent.getIntExtra(EXTRA_VOLUME_DELTA, 0);
                 if (MASTER_VOLUME_HOST.equals(host)) {
-                    CastCoordinator.get().adjustMasterVolumeFixed(delta);
-                    Diag.log("service", "通知栏主音量: " + delta + "%");
+                    if (CastCoordinator.get().volumeLinkMode()
+                            == CastCoordinator.VOLUME_LINK_INDEPENDENT) {
+                        CastCoordinator.get().adjustMasterVolumeFixed(delta);
+                    } else {
+                        int next = Math.max(0, Math.min(100,
+                                CastCoordinator.get().volumePercent() + delta));
+                        CastCoordinator.get().setVolume(next);
+                    }
+                    Diag.log("service", "通知栏总音量: "
+                            + CastCoordinator.get().volumePercent() + "%");
                 } else if (host != null && !host.isEmpty()) {
                     int next = Math.max(0, Math.min(100,
                             CastCoordinator.get().deviceVolumePercent(host) + delta));
                     CastCoordinator.get().setDeviceVolume(host, next);
                     Diag.log("service", "通知栏设备音量: " + host + " " + next + "%");
                 }
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_TOGGLE.equals(intent.getAction())) {
+            if (CastCoordinator.get().isActive() && !CastCoordinator.get().isStarting()) {
+                CastCoordinator.get().togglePlayPause();
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_PREVIOUS.equals(intent.getAction())) {
+            if (CastCoordinator.get().isActive() && !CastCoordinator.get().isStarting()) {
+                CastCoordinator.get().skipToPrevious();
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_NEXT.equals(intent.getAction())) {
+            if (CastCoordinator.get().isActive() && !CastCoordinator.get().isStarting()) {
+                CastCoordinator.get().skipToNext();
             }
             return START_NOT_STICKY;
         }
@@ -208,9 +249,10 @@ public class CastingService extends Service {
         boolean root = intent.getBooleanExtra(EXTRA_ROOT, false);
         boolean shizuku = intent.getBooleanExtra(EXTRA_SHIZUKU, false);
         boolean dlna = intent.getBooleanExtra(EXTRA_DLNA, false);
-        rootMode = root;
-        shizukuMode = shizuku;
-        dlnaMode = dlna;
+        int sourceMode = intent.getIntExtra(EXTRA_SOURCE_MODE, -1);
+        SourceSpec source = sourceMode >= 0
+                ? SourceSpec.of(sourceMode)
+                : SourceSpec.legacy(internal, root, shizuku, dlna);
         cleanedUp = false;
         if (root) {
             RootTaskGuardService.start(this);
@@ -218,7 +260,8 @@ public class CastingService extends Service {
             RootTaskGuardService.stop(this);
         }
         String requestedName = intent.getStringExtra(EXTRA_NAME);
-        if (dlna) {
+        dlnaMode = source.dlnaAudio;
+        if (source.dlnaAudio) {
             if (mediaSession == null) {
                 mediaSession = new CastMediaSession(this, requestedName);
             } else {
@@ -228,7 +271,8 @@ public class CastingService extends Service {
             mediaSession.release();
             mediaSession = null;
         }
-        startForegroundCompat(internal, root, shizuku, dlna, requestedName);
+        startForegroundCompat(internal, root, shizuku, dlna,
+                source.directAudio, requestedName);
         acquireCpuWakeLock();
         mainHandler.removeCallbacks(progressTicker);
         mainHandler.postDelayed(progressTicker, 400L);
@@ -300,8 +344,8 @@ public class CastingService extends Service {
                 splitStereo ? ChannelLayout.STEREO : ChannelLayout.MULTI);
         int channelDelayMs = intent.getIntExtra(EXTRA_CHANNEL_DELAY_MS, 0);
         CastCoordinator.get().setGlowEnabled(intent.getBooleanExtra(EXTRA_GLOW, true));
-        CastCoordinator.get().start(this, targets, internal, root, shizuku, projection,
-                latency, channelLayout, channelDelayMs, swapStereo, dlna);
+        CastCoordinator.get().start(this, targets, source, projection,
+                latency, channelLayout, channelDelayMs, swapStereo);
         acquireLowLatencyWifiLock();
         notificationName = CastCoordinator.get().targetName();
         updateNotification();
@@ -322,13 +366,13 @@ public class CastingService extends Service {
     }
 
     private void startForegroundCompat(boolean internal, boolean root, boolean shizuku,
-                                       boolean dlna, String name) {
+                                       boolean dlna, boolean direct, String name) {
         notificationName = name;
         Notification notification = buildNotification();
         int type;
         if (internal) {
             type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
-        } else if (dlna) {
+        } else if (dlna || direct) {
             type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0;
         } else if (root || shizuku) {
@@ -346,14 +390,30 @@ public class CastingService extends Service {
             startForeground(NOTIFICATION_ID, notification);
         }
         foregroundStarted = true;
+        lastKeyguardLocked = isKeyguardLocked();
+    }
+
+    private boolean isKeyguardLocked() {
+        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        return km != null && km.isKeyguardLocked();
     }
 
     private Notification buildNotification() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (nm != null && !getSharedPreferences("shengqiong", MODE_PRIVATE)
+                    .getBoolean(PREF_CHANNEL_V2, false)) {
+                nm.deleteNotificationChannel(LEGACY_CHANNEL_ID);
+                getSharedPreferences("shengqiong", MODE_PRIVATE).edit()
+                        .putBoolean(PREF_CHANNEL_V2, true).apply();
+            }
             NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
-                    I18n.t(this, "AirPlay 投送"), NotificationManager.IMPORTANCE_LOW);
+                    I18n.t(this, "AirPlay 投送"), NotificationManager.IMPORTANCE_DEFAULT);
             channel.setDescription(I18n.t(this, "投送进行中的常驻通知"));
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            channel.setSound(null, null);
+            channel.enableVibration(false);
+            channel.setShowBadge(false);
             if (nm != null) {
                 nm.createNotificationChannel(channel);
             }
@@ -382,6 +442,16 @@ public class CastingService extends Service {
         Notification.Action stopAction = new Notification.Action.Builder(
                 Icon.createWithResource(this, android.R.drawable.stat_sys_headset),
                 I18n.t(this, "停止"), stopPending).build();
+        if (isKeyguardLocked()) {
+            if (dlnaMode && mediaSession != null) {
+                return buildDlnaMediaNotification(target);
+            }
+            if (volumeControls && getSharedPreferences("shengqiong", MODE_PRIVATE)
+                    .getBoolean(PREF_LOCKSCREEN_VOLUME, true)) {
+                return buildLockScreenNotification(volume);
+            }
+            return buildLockedServiceNotification(target);
+        }
         if (volumeControls && volumeAll) {
             return buildDeviceVolumeNotification(target, localAction, stopAction);
         }
@@ -398,7 +468,9 @@ public class CastingService extends Service {
                 .setSubText(volumeControls
                         ? (volumeAll ? I18n.t(this, "通知中心 · 所有设备音量") : I18n.t(this, "通知中心音量控制"))
                         : null)
-                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setCategory(mediaSession != null && !volumeControls
+                        ? Notification.CATEGORY_TRANSPORT
+                        : Notification.CATEGORY_SERVICE)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -434,6 +506,97 @@ public class CastingService extends Service {
         return builder.build();
     }
 
+    private Notification buildDlnaMediaNotification(String target) {
+        PendingIntent previous = servicePending(ACTION_PREVIOUS, 31);
+        PendingIntent toggle = servicePending(ACTION_TOGGLE, 32);
+        PendingIntent next = servicePending(ACTION_NEXT, 33);
+        boolean playing = CastCoordinator.get().isSourcePlaying();
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        builder.setSmallIcon(R.drawable.ic_homepod)
+                .setContentTitle(I18n.t(this, "响投正在投送"))
+                .setContentText(target)
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .addAction(new Notification.Action.Builder(
+                        Icon.createWithResource(this, R.drawable.ic_prev),
+                        I18n.t(this, "上一首"), previous).build())
+                .addAction(new Notification.Action.Builder(
+                        Icon.createWithResource(this, playing
+                                ? R.drawable.ic_pause : R.drawable.ic_play),
+                        I18n.t(this, playing ? "暂停" : "播放"), toggle).build())
+                .addAction(new Notification.Action.Builder(
+                        Icon.createWithResource(this, R.drawable.ic_next),
+                        I18n.t(this, "下一首"), next).build());
+        if (mediaSession != null) {
+            builder.setStyle(new Notification.MediaStyle()
+                    .setMediaSession(mediaSession.token())
+                    .setShowActionsInCompactView(0, 1, 2));
+        }
+        return builder.build();
+    }
+
+    private Notification buildLockedServiceNotification(String target) {
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        builder.setSmallIcon(R.drawable.ic_homepod)
+                .setContentTitle(I18n.t(this, "响投正在投送"))
+                .setContentText(target)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false);
+        return builder.build();
+    }
+
+    private Notification buildLockScreenNotification(int volume) {
+        PendingIntent down = servicePending(ACTION_VOLUME_DOWN, 24);
+        PendingIntent up = servicePending(ACTION_VOLUME_UP, 25);
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        builder.setSmallIcon(R.drawable.ic_homepod)
+                .setContentTitle(I18n.t(this, "设备音量"))
+                .setContentText(I18n.t(this, "总音量") + " " + volume + "%")
+                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .addAction(new Notification.Action.Builder(
+                        Icon.createWithResource(this, R.drawable.ic_volume_minus),
+                        I18n.t(this, "音量 −"), down).build())
+                .addAction(new Notification.Action.Builder(
+                        Icon.createWithResource(this, R.drawable.ic_volume_plus),
+                        I18n.t(this, "音量 +"), up).build())
+                .setStyle(new Notification.DecoratedMediaCustomViewStyle()
+                        .setShowActionsInCompactView(0, 1));
+        RemoteViews view = buildLockScreenView(volume);
+        builder.setCustomBigContentView(view);
+        return builder.build();
+    }
+
+    private RemoteViews buildLockScreenView(int volume) {
+        RemoteViews views = new RemoteViews(getPackageName(), R.layout.notification_lock_volume);
+        views.setTextViewText(R.id.notif_lock_volume_title, I18n.t(this, "设备音量"));
+        views.setTextViewText(R.id.notif_lock_volume_name, I18n.t(this, "总音量"));
+        views.setTextViewText(R.id.notif_lock_volume_pct, volume + "%");
+        views.setProgressBar(R.id.notif_lock_volume_bar, 100, volume, false);
+        return views;
+    }
+
+    private PendingIntent servicePending(String action, int requestCode) {
+        Intent intent = new Intent(this, CastingService.class).setAction(action);
+        return PendingIntent.getService(this, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
     private Notification buildDeviceVolumeNotification(String target,
                                                           Notification.Action localAction,
                                                           Notification.Action stopAction) {
@@ -444,7 +607,7 @@ public class CastingService extends Service {
                 .setContentTitle(I18n.t(this, "响投正在投送"))
                 .setContentText(target + I18n.t(this, " · 展开后分别调节每台设备音量"))
                 .setSubText(I18n.t(this, "通知中心 · 多设备音量"))
-                .setCategory(Notification.CATEGORY_TRANSPORT)
+                .setCategory(Notification.CATEGORY_SERVICE)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -572,7 +735,6 @@ public class CastingService extends Service {
     @Override
     public void onTaskRemoved(Intent rootIntent) {
 
-
         Diag.log("service", "任务被移除，保持后台投送");
         acquireCpuWakeLock();
         super.onTaskRemoved(rootIntent);
@@ -614,7 +776,6 @@ public class CastingService extends Service {
     }
 
     private void acquireLowLatencyWifiLock() {
-
 
         if (lowLatencyWifiLock != null && lowLatencyWifiLock.isHeld()) {
             return;
@@ -670,6 +831,7 @@ public class CastingService extends Service {
         mainHandler.removeCallbacks(progressTicker);
         RUNNING = false;
         CastTileService.refresh(this);
+        CastWidgetProvider.refresh(this);
         Diag.log("service", "服务销毁");
         stopCastAndRestore();
         if (projection != null && projectionCallback != null) {
