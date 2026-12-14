@@ -55,8 +55,6 @@ public class CastingService extends Service {
             "notification_volume_all_enabled";
     public static final String PREF_LOCKSCREEN_VOLUME =
             "lockscreen_volume_enabled";
-    public static final String PREF_VOLUME_KEY_CONTROL =
-            "volume_key_control_enabled";
     public static final String PREF_ALAC_COMPRESSION =
             "alac_compression_enabled";
 
@@ -130,6 +128,7 @@ public class CastingService extends Service {
     private WifiManager.WifiLock lowLatencyWifiLock;
     private PowerManager.WakeLock cpuWakeLock;
 
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -161,9 +160,6 @@ public class CastingService extends Service {
                     int next = Math.max(0, Math.min(100,
                             CastCoordinator.get().volumePercent() + direction));
                     CastCoordinator.get().setVolume(next);
-                }
-                if (mediaSession != null) {
-                    mediaSession.refreshVolume();
                 }
                 Diag.log("service", "通知中心音量: "
                         + CastCoordinator.get().volumePercent() + "%");
@@ -708,26 +704,9 @@ public class CastingService extends Service {
         service.mainHandler.post(service::refreshVolumeNotificationOnMain);
     }
 
-    public static void refreshVolumeKeyControl() {
-        CastingService service = INSTANCE.get();
-        if (service == null) {
-            return;
-        }
-        service.mainHandler.post(() -> {
-            if (service.mediaSession != null) {
-                service.mediaSession.setVolumeKeyControl(
-                        service.getSharedPreferences("shengqiong", MODE_PRIVATE)
-                                .getBoolean(PREF_VOLUME_KEY_CONTROL, true));
-            }
-        });
-    }
-
     private void refreshVolumeNotificationOnMain() {
         if (cleanedUp) {
             return;
-        }
-        if (mediaSession != null) {
-            mediaSession.refreshVolume();
         }
         updateNotification();
     }

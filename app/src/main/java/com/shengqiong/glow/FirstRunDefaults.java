@@ -11,7 +11,6 @@ final class FirstRunDefaults {
             CastingService.PREF_NOTIFICATION_VOLUME,
             CastingService.PREF_NOTIFICATION_VOLUME_ALL,
             CastingService.PREF_LOCKSCREEN_VOLUME,
-            CastingService.PREF_VOLUME_KEY_CONTROL,
             CastingService.PREF_ALAC_COMPRESSION,
             CastCoordinator.PREF_VOLUME_MEMORY,
             CastCoordinator.PREF_AUTO_SYNC_COMPENSATION,

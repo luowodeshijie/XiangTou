@@ -1,6 +1,6 @@
 # 响投功能与选项清单
 
-本文件是响投 1.9.0 的功能地图与可选项索引。运行时可通过 `GET /v1/options` 读取同一份清单和当前值，通过 `POST /v1/options` 写入支持的选项。
+本文件是响投 1.9.1 的功能地图与可选项索引。运行时可通过 `GET /v1/options` 读取同一份清单和当前值，通过 `POST /v1/options` 写入支持的选项。
 
 ## 功能地图
 
@@ -13,7 +13,7 @@
 | 正在播放 | 系统媒体会话读取标题、艺术家、专辑、封面、进度；DLNA 与第三方直通由客户端上报 |
 | 声音光晕 | 封面色彩与音频能量映射；支持双设备立体声同步 |
 | 遥控 | Siri、Apple Watch、家庭 App、DACP；第三方直通通过事件轮询回传 |
-| 音量 | 总音量（默认跟随最高设备，其余按比例缩放）、每台设备音量、通知栏逐台音量、手机音量键、原生/同步/差值/比例/独立五种联动 |
+| 音量 | 总音量（默认跟随最高设备，其余按比例缩放）、每台设备音量、通知栏逐台音量、原生/同步/差值/比例/独立五种联动 |
 | 延迟 | 原生 2.0s、性能 0.25s、弱网 0.8s、极致 0.2s，另有额外缓冲和左右声道时延 |
 | 稳定性 | 自动同步补偿、冗余发包、后台保活、前台服务、诊断日志 |
 | 系统入口 | ColorOS 控制中心磁贴、4×2 桌面小组件、Android 媒体输出实验路由 |
@@ -33,12 +33,12 @@
 | audio.extra_delay_ms | playback_delay_ms | int | 0–10000 | 0 | 额外缓冲 | 立即 |
 | audio.latency_mode | native_mode / weak_network_mode / performance_mode / ultra_mode | enum | native, performance, weak, ultra | native | 延迟模式，四者互斥 | 下次投送 |
 | audio.auto_sync | auto_sync_compensation | bool | true, false | true | 自动同步补偿 | 立即 |
-| audio.volume_link | volume_link_mode | enum | average, sync, offset, ratio, independent | average | 主从音量联动 | 立即 |
+| audio.volume_link | volume_link_mode | enum | native, sync, offset, ratio, independent | native | 主从音量联动 | 立即 |
 | audio.volume_memory | volume_memory_enabled | bool | true, false | false | 音量记忆 | 立即 |
-| audio.volume_key_control | volume_key_control_enabled | bool | true, false | true | 手机音量键控制 | 立即 |
 | audio.redundant_packets | redundant_packets | bool | true, false | false | 冗余发包 | 立即 |
 | volume.master | volume_memory_master | int | 0–100 | 70 | 总音量 | 立即 |
 | casting.independent | independent_cast_enabled | bool | true, false | false | 多设备独立投送 | 下次投送 |
+| cast.raop_compat | raop_compat_enabled | bool | true, false | false | AirPlay 1（RAOP）兼容模式，供仅支持 AirPlay 1 的第三方接收器使用 | 下次投送 |
 | casting.stereo_keep | stereo_auto_keep | bool | true, false | false | 记住立体声对 | 下次投送 |
 | notification.volume | notification_volume_enabled | bool | true, false | true | 通知栏音量 | 立即 |
 | notification.volume_all | notification_volume_all_enabled | bool | true, false | false | 通知栏逐台音量 | 立即 |

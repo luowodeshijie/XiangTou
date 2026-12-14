@@ -7,7 +7,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
 import android.media.MediaMetadata;
-import android.media.VolumeProvider;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.text.TextUtils;
@@ -15,37 +14,17 @@ import android.text.TextUtils;
 final class CastMediaSession {
 
     private final MediaSession session;
-    private final VolumeProvider remoteVolume;
     private final Context appContext;
-    private boolean volumeKeyControl;
 
     CastMediaSession(Context context, String targetName) {
         appContext = context.getApplicationContext();
         session = new MediaSession(appContext, "响投");
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
                 | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
-        remoteVolume = new VolumeProvider(VolumeProvider.VOLUME_CONTROL_ABSOLUTE,
-                100, CastCoordinator.get().volumePercent()) {
-            @Override
-            public void onSetVolumeTo(int volume) {
-                applyVolume(volume);
-            }
-
-            @Override
-            public void onAdjustVolume(int direction) {
-                applyVolume(getCurrentVolume() + direction * 5);
-            }
-        };
-        volumeKeyControl = appContext.getSharedPreferences("shengqiong", Context.MODE_PRIVATE)
-                .getBoolean(CastingService.PREF_VOLUME_KEY_CONTROL, true);
-        if (volumeKeyControl) {
-            session.setPlaybackToRemote(remoteVolume);
-        } else {
-            session.setPlaybackToLocal(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build());
-        }
+        session.setPlaybackToLocal(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build());
         session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(actions())
                 .setState(PlaybackState.STATE_PLAYING, 0L, 1f)
@@ -106,7 +85,6 @@ final class CastMediaSession {
 
     void updateTarget(String targetName) {
         session.setMetadata(metadata(targetName));
-        remoteVolume.setCurrentVolume(CastCoordinator.get().volumePercent());
     }
 
     private long lastDurationMs = -1L;
@@ -192,23 +170,6 @@ final class CastMediaSession {
         return name == null ? "" : name;
     }
 
-    void refreshVolume() {
-        remoteVolume.setCurrentVolume(CastCoordinator.get().volumePercent());
-    }
-
-    void setVolumeKeyControl(boolean enabled) {
-        volumeKeyControl = enabled;
-        if (enabled) {
-            remoteVolume.setCurrentVolume(CastCoordinator.get().volumePercent());
-            session.setPlaybackToRemote(remoteVolume);
-        } else {
-            session.setPlaybackToLocal(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build());
-        }
-    }
-
     void release() {
         try {
             session.setActive(false);
@@ -223,17 +184,6 @@ final class CastMediaSession {
             appContext.stopService(new Intent(appContext, CastingService.class));
         } catch (Throwable ignored) {
         }
-    }
-
-    private void applyVolume(int volume) {
-        int value = Math.max(0, Math.min(100, volume));
-        CastCoordinator coordinator = CastCoordinator.get();
-        if (coordinator.volumeLinkMode() == CastCoordinator.VOLUME_LINK_INDEPENDENT) {
-            coordinator.adjustMasterVolumeFixed(value - coordinator.volumePercent());
-        } else {
-            coordinator.setVolume(value);
-        }
-        remoteVolume.setCurrentVolume(coordinator.volumePercent());
     }
 
     private static MediaMetadata metadata(String targetName) {

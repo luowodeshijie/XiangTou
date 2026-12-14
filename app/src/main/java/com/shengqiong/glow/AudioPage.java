@@ -76,7 +76,6 @@ public final class AudioPage {
     private final GlassSwitch notificationVolume;
     private final GlassSwitch notificationAllVolume;
     private final GlassSwitch lockscreenVolume;
-    private final GlassSwitch volumeKeyControl;
     private final GlassSwitch volumeMemory;
     private final GlassSwitch alacCompression;
     private final LiquidSegmentedControl castMode;
@@ -103,7 +102,6 @@ public final class AudioPage {
     private boolean syncingNotificationVolume;
     private boolean syncingNotificationAllVolume;
     private boolean syncingLockscreenVolume;
-    private boolean syncingVolumeKeyControl;
     private static final String PREF_LOCKSCREEN_PROMPTED = "lockscreen_volume_prompted";
     private static final String PREF_PAIR_VOLUME_NOTICE = "pair_volume_notice_shown";
     private boolean syncingVolumeMemory;
@@ -135,7 +133,6 @@ public final class AudioPage {
         notificationVolume = root.findViewById(R.id.chk_notification_volume);
         notificationAllVolume = root.findViewById(R.id.chk_notification_all_volume);
         lockscreenVolume = root.findViewById(R.id.chk_lockscreen_volume);
-        volumeKeyControl = root.findViewById(R.id.chk_volume_keys);
         volumeMemory = root.findViewById(R.id.chk_volume_memory);
         alacCompression = root.findViewById(R.id.chk_alac_compression);
         castMode = root.findViewById(R.id.audio_cast_mode);
@@ -171,7 +168,6 @@ public final class AudioPage {
         wireMasterVolume();
         wireVolumeLink();
         wireNotificationVolume();
-        wireVolumeKeyControl();
         wireVolumeMemory();
         wireAlacCompression();
         wireCastModes();
@@ -510,26 +506,6 @@ public final class AudioPage {
             } catch (Exception ignored) {
             }
         }
-    }
-
-    private void wireVolumeKeyControl() {
-        if (volumeKeyControl == null) {
-            return;
-        }
-        boolean enabled = prefs.getBoolean(CastingService.PREF_VOLUME_KEY_CONTROL, true);
-        syncingVolumeKeyControl = true;
-        volumeKeyControl.setChecked(enabled);
-        syncingVolumeKeyControl = false;
-        volumeKeyControl.setOnCheckedChangeListener((button, checked) -> {
-            if (syncingVolumeKeyControl) {
-                return;
-            }
-            prefs.edit().putBoolean(CastingService.PREF_VOLUME_KEY_CONTROL, checked).apply();
-            CastingService.refreshVolumeKeyControl();
-            GlassToast.show(activity, checked
-                    ? "已开启：投送时音量键直接调节 HomePod"
-                    : "已关闭：音量键恢复调节本机音量", false);
-        });
     }
 
     private void wireVolumeMemory() {

@@ -93,12 +93,6 @@ public final class FeatureCatalog {
                 "记住总音量、每台设备音量与左右声道音量。",
                 "Remember group volume, per-device volume, and channel volume.",
                 true, false));
-        options.add(FeatureOption.bool("audio.volume_key_control",
-                "volume_key_control_enabled", FeatureOption.CATEGORY_AUDIO, true,
-                "音量键控制", "Volume key control",
-                "投送时用手机音量键调整目标设备音量。",
-                "Use phone volume keys to control target volume while casting.",
-                true, false));
         options.add(FeatureOption.bool("audio.redundant_packets", "redundant_packets",
                 FeatureOption.CATEGORY_AUDIO, false,
                 "冗余发包", "Redundant packets",
@@ -258,8 +252,6 @@ public final class FeatureCatalog {
             coordinator.setRedundantPacketsEnabled(flag);
         } else if ("audio.volume_link".equals(id)) {
             coordinator.setVolumeLinkMode(number);
-        } else if ("audio.volume_key_control".equals(id)) {
-            CastingService.refreshVolumeKeyControl();
         } else if ("volume.master".equals(id)) {
             coordinator.setVolume(number);
         } else if ("audio.extra_delay_ms".equals(id)) {

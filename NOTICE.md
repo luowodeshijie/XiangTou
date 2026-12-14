@@ -77,7 +77,7 @@ SOFTWARE.
 
 ## pyatv
 
-本应用的 AirPlay 2 配对、HAP、SRP、加密 RTSP 与 RAOP 会话流程参考 **pyatv** 的公开实现：
+本应用的 AirPlay 2 配对、HAP、SRP 与加密 RTSP 流程参考 **pyatv** 的公开实现：
 
 - 项目：https://github.com/postlund/pyatv
 - 作者：Pierre Ståhl
@@ -95,6 +95,15 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+
+## AirPlay 1（RAOP）会话
+
+`airplay/RaopSession.java` 与 `airplay/PcmRing.java` 为独立实现，按 RAOP 协议行为编写，不包含第三方项目的源代码：
+
+- 请求序列：ANNOUNCE、SETUP、RECORD、SET_PARAMETER、FLUSH、TEARDOWN。
+- 音频通道：RTP 承载 352 帧立体声，支持 L16 与 ALAC 两种编码；附带接收端所需的 sync、timing 数据包与 control 通道丢包重传。
+- 加密通道：明文与 RSA-OAEP + AES-128-CBC 两种；是否启用由设备 TXT 记录的 `et` 位决定。
+- 公开常量：AirPort Express RSA 公钥于 2004 年公开，PulseAudio、GStreamer、Kodi 等实现使用同一把，仅用于把会话密钥写入 SDP 的 `rsaaeskey` 字段。
 
 ## Apple ALAC
 

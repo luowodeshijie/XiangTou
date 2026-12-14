@@ -14,7 +14,7 @@ Stream audio from an Android phone to HomePod, HomePod mini, Apple TV, and Mac o
 
 [Download latest](https://github.com/luowodeshijie/XiangTou/releases/latest) · [Features](#features) · [Build from source](#build)
 
-> This repository is the Apache-2.0 source release of XiangTou 1.9.0. It contains the complete business logic, AirPlay 2 and standard DLNA receiver implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
+> This repository is the Apache-2.0 source release of XiangTou. It contains the complete business logic, AirPlay 2 and standard DLNA receiver implementation, resources, and local build scripts. The open-source build uses the package name `com.shengqiong.glow.oss` and the display name “XiangTou”; it will not overwrite other builds using the package name `com.shengqiong.glow`.
 
 ## Core experience
 
@@ -63,7 +63,7 @@ Extra buffer adds delay on top of the mode baseline (default 0); the slider is h
 - Sound Glow follows album artwork colors and rhythm; when the glow is off, title and artist are still sent.
 - The progress bar on the player page is draggable and moves smoothly.
 - Group volume defaults to the mean of actual device volumes; synchronized, fixed-offset, proportional, and independent linking are also available.
-- Per-device volume, notification volume, and phone volume keys are all supported.
+- Per-device volume and notification volume are supported.
 
 ### Built for long listening sessions
 
@@ -191,7 +191,7 @@ docs/THIRD_PARTY_AUDIO_API.md                   third-party direct audio API
 
 ## Current version
 
-Current source version: `1.9.0` (`versionCode 190`).
+Current source version: `1.9.1` (`versionCode 191`).
 
 ## License
 

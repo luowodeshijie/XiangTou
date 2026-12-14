@@ -353,7 +353,7 @@ final class GlowPublisher {
                 + (hasArt ? art.getWidth() + "x" + art.getHeight()
                 + "#" + sampleHash(art) : "no-art");
         long now = System.currentTimeMillis();
-        boolean sameTrack = signature.equals(lastSignature) && now - lastSentMs < 8000;
+        boolean sameTrack = signature.equals(lastSignature);
         if (sameTrack) {
             if (Math.abs(positionMs - lastPositionMs) >= 500L) {
                 lastPositionMs = positionMs;
