@@ -28,6 +28,7 @@ final class RootAudioSource {
     private InputStream input;
     private Thread reader;
     private ErrorCollector errorCollector;
+    private final CaptureGain captureGain = new CaptureGain();
 
     RootAudioSource(Context context, AudioPipeline bus) {
         this.context = context;
@@ -206,7 +207,7 @@ final class RootAudioSource {
                     hasPendingSample = true;
                 }
                 if (count > 0) {
-
+                    captureGain.apply(pcm, count);
                     bus.write(pcm, count);
                 }
             }

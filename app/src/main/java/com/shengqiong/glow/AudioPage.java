@@ -76,6 +76,9 @@ public final class AudioPage {
     private final GlassSwitch notificationVolume;
     private final GlassSwitch notificationAllVolume;
     private final GlassSwitch lockscreenVolume;
+    private final GlassSwitch volumeKeyControl;
+    private final GlassSwitch volumeHudControl;
+    private final View volumeHudDivider;
     private final GlassSwitch volumeMemory;
     private final GlassSwitch alacCompression;
     private final LiquidSegmentedControl castMode;
@@ -102,6 +105,8 @@ public final class AudioPage {
     private boolean syncingNotificationVolume;
     private boolean syncingNotificationAllVolume;
     private boolean syncingLockscreenVolume;
+    private boolean syncingVolumeKeyControl;
+    private boolean syncingVolumeHud;
     private static final String PREF_LOCKSCREEN_PROMPTED = "lockscreen_volume_prompted";
     private static final String PREF_PAIR_VOLUME_NOTICE = "pair_volume_notice_shown";
     private boolean syncingVolumeMemory;
@@ -133,6 +138,9 @@ public final class AudioPage {
         notificationVolume = root.findViewById(R.id.chk_notification_volume);
         notificationAllVolume = root.findViewById(R.id.chk_notification_all_volume);
         lockscreenVolume = root.findViewById(R.id.chk_lockscreen_volume);
+        volumeKeyControl = root.findViewById(R.id.chk_volume_keys);
+        volumeHudControl = root.findViewById(R.id.chk_volume_hud);
+        volumeHudDivider = root.findViewById(R.id.div_volume_hud);
         volumeMemory = root.findViewById(R.id.chk_volume_memory);
         alacCompression = root.findViewById(R.id.chk_alac_compression);
         castMode = root.findViewById(R.id.audio_cast_mode);
@@ -168,6 +176,8 @@ public final class AudioPage {
         wireMasterVolume();
         wireVolumeLink();
         wireNotificationVolume();
+        wireVolumeKeyControl();
+        wireVolumeHud();
         wireVolumeMemory();
         wireAlacCompression();
         wireCastModes();
@@ -505,6 +515,99 @@ public final class AudioPage {
                 activity.startActivity(new Intent(Settings.ACTION_SETTINGS));
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    private void wireVolumeKeyControl() {
+        if (volumeKeyControl == null) {
+            return;
+        }
+        boolean enabled = prefs.getBoolean(CastingService.PREF_VOLUME_KEY_CONTROL, true);
+        syncingVolumeKeyControl = true;
+        volumeKeyControl.setChecked(enabled);
+        syncingVolumeKeyControl = false;
+        volumeKeyControl.setOnCheckedChangeListener((button, checked) -> {
+            if (syncingVolumeKeyControl) {
+                return;
+            }
+            if (checked) {
+                prefs.edit()
+                        .putBoolean(CastingService.PREF_VOLUME_KEY_CONTROL, true)
+                        .putBoolean(CastingService.PREF_VOLUME_HUD, true)
+                        .apply();
+            } else {
+                prefs.edit()
+                        .putBoolean(CastingService.PREF_VOLUME_KEY_CONTROL, false)
+                        .apply();
+            }
+            syncVolumeHudRow();
+            if (checked) {
+                requestOverlayPermission(activity);
+                requestAccessibility(activity);
+                VolumeHud.get().show(activity, CastCoordinator.get().volumePercent());
+            }
+            GlassToast.show(activity, checked
+                    ? "已开启：音量键由响投接管"
+                    : "已关闭：音量键恢复调节本机音量", false);
+        });
+    }
+
+    private static void requestAccessibility(Activity activity) {
+        if (activity == null || AutoCastAccessibilityService.isEnabled(activity)) {
+            return;
+        }
+        GlassToast.show(activity, "后台接管音量键需要在无障碍中启用「响投」", false);
+        try {
+            activity.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void requestOverlayPermission(Activity activity) {
+        if (activity == null || Settings.canDrawOverlays(activity)) {
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + activity.getPackageName()));
+            activity.startActivity(intent);
+        } catch (Exception e) {
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void wireVolumeHud() {
+        syncVolumeHudRow();
+        if (volumeHudControl == null) {
+            return;
+        }
+        volumeHudControl.setOnCheckedChangeListener((button, checked) -> {
+            if (syncingVolumeHud) {
+                return;
+            }
+            prefs.edit().putBoolean(CastingService.PREF_VOLUME_HUD, checked).apply();
+            if (checked) {
+                VolumeHud.get().show(activity, CastCoordinator.get().volumePercent());
+            } else {
+                VolumeHud.get().dismiss();
+            }
+        });
+    }
+
+    private void syncVolumeHudRow() {
+        boolean keyEnabled = prefs.getBoolean(CastingService.PREF_VOLUME_KEY_CONTROL, true);
+        boolean hudEnabled = prefs.getBoolean(CastingService.PREF_VOLUME_HUD, true);
+        if (volumeHudControl != null) {
+            syncingVolumeHud = true;
+            volumeHudControl.setChecked(hudEnabled);
+            syncingVolumeHud = false;
+            volumeHudControl.setVisibility(keyEnabled ? View.VISIBLE : View.GONE);
+        }
+        if (volumeHudDivider != null) {
+            volumeHudDivider.setVisibility(keyEnabled ? View.VISIBLE : View.GONE);
         }
     }
 

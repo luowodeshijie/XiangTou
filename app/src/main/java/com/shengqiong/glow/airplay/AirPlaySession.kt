@@ -458,17 +458,19 @@ class AirPlaySession(
     @Volatile
     private var pendingArtworkType: String = "image/jpeg"
 
-    @Volatile
-    private var pendingPlaceholder: Boolean = false
-
-    private val placeholderRefusedHere =
-        java.util.concurrent.atomic.AtomicBoolean(false)
-
-    @Volatile
-    var onPlaceholderRefused: (() -> Unit)? = null
+    private val artworkResendDueMs = java.util.concurrent.atomic.AtomicLong(0L)
 
     fun setMetadata(title: String, artist: String, album: String, artworkJpeg: ByteArray?) {
         setMetadata(title, artist, album, artworkJpeg, 0L, 0L)
+    }
+
+    private fun artworkMime(data: ByteArray?): String {
+        if (data != null && data.size >= 4
+            && data[0] == 0x89.toByte() && data[1] == 0x50.toByte()
+            && data[2] == 0x4E.toByte() && data[3] == 0x47.toByte()) {
+            return "image/png"
+        }
+        return "image/jpeg"
     }
 
     fun setMetadata(title: String, artist: String, album: String, artworkJpeg: ByteArray?,
@@ -480,8 +482,10 @@ class AirPlaySession(
         pendingProgressDurationMs = Math.max(0L, durationMs)
         pendingProgressPositionMs = Math.max(0L, positionMs)
         pendingArtwork = artworkJpeg
-        pendingArtworkType = "image/jpeg"
-        pendingPlaceholder = false
+        pendingArtworkType = artworkMime(artworkJpeg)
+        artworkResendDueMs.set(
+            if (artworkJpeg != null && artworkJpeg.isNotEmpty())
+                System.currentTimeMillis() + 1200L else 0L)
         metadataDirty.set(true)
     }
 
@@ -490,27 +494,6 @@ class AirPlaySession(
         pendingProgressDurationMs = Math.max(0L, durationMs)
         pendingProgressPlaying = playing
         progressDirty.set(true)
-    }
-
-    fun setPlaceholderMetadata(title: String, artist: String, artworkPng: ByteArray?) {
-        if (placeholderRefusedHere.get()) return
-        pendingMetadata = TrackMeta(title, artist, "", 0L, 0L)
-        pendingArtwork = artworkPng
-        pendingArtworkType = "image/png"
-        pendingPlaceholder = true
-        metadataDirty.set(true)
-    }
-
-    private fun notePlaceholderRefused(status: Int) {
-        if (!placeholderRefusedHere.compareAndSet(false, true)) return
-        ProtocolLog.log(
-            "[$TAG] receiver refused placeholder track info " +
-                "(HTTP $status) — remembering it; not sending again",
-        )
-        try {
-            onPlaceholderRefused?.invoke()
-        } catch (_: Exception) {
-        }
     }
 
     private fun sendSetPeers() {
@@ -555,20 +538,13 @@ class AirPlaySession(
         val meta = pendingMetadata ?: return true
         val art = pendingArtwork
         val artType = pendingArtworkType
-        val isPlaceholder = pendingPlaceholder
         metadataDirty.set(false)
         return try {
-            var metaStatus: Int? = null
-            var artStatus: Int? = null
             if (!dmapMetadataEnabled) {
                 if (dmapArtworkEnabled && art != null && art.isNotEmpty()) {
                     val resp = sendDmap(art, artType)
-                    artStatus = resp.status
                     ProtocolLog.log(
                         "[$TAG] SET_PARAMETER artwork-only (${art.size}B) -> ${resp.status}")
-                    if (isPlaceholder && PlaceholderPolicy.isRefusal(artStatus)) {
-                        notePlaceholderRefused(artStatus)
-                    }
                 } else {
                     ProtocolLog.log(
                         "[$TAG] DMAP metadata skipped on HomeKit member (keep glow)")
@@ -579,23 +555,12 @@ class AirPlaySession(
                     meta.durationMs, meta.positionMs)
                 if (body.isNotEmpty()) {
                     val resp = sendDmap(body, "application/x-dmap-tagged")
-                    metaStatus = resp.status
                     ProtocolLog.log(
                         "[$TAG] SET_PARAMETER metadata '${meta.title}' -> ${resp.status}")
                 }
                 if (art != null && art.isNotEmpty()) {
                     val resp = sendDmap(art, artType)
-                    artStatus = resp.status
                     ProtocolLog.log("[$TAG] SET_PARAMETER artwork (${art.size}B) -> ${resp.status}")
-                }
-                if (isPlaceholder) {
-                    val refused = listOfNotNull(metaStatus, artStatus)
-                        .firstOrNull { PlaceholderPolicy.isRefusal(it) }
-                    if (refused != null) {
-                        notePlaceholderRefused(refused)
-                    } else {
-                        ProtocolLog.log("[$TAG] placeholder metadata sent (no track info from source app)")
-                    }
                 }
             }
             progressDirty.set(false)
@@ -1592,6 +1557,10 @@ class AirPlaySession(
             }
             LatencyStats.reset()
             onStreaming()
+            val pendingArt = pendingArtwork
+            artworkResendDueMs.set(
+                if (pendingArt != null && pendingArt.isNotEmpty())
+                    System.currentTimeMillis() + 1200L else 0L)
             while (!stopRequested) {
                 if (pauseRequested) {
                     paused = true
@@ -1662,6 +1631,21 @@ class AirPlaySession(
                     }
                 }
                 val nowMs = System.currentTimeMillis()
+
+                val resendDue = artworkResendDueMs.get()
+                if (resendDue != 0L && nowMs >= resendDue
+                    && artworkResendDueMs.compareAndSet(resendDue, 0L)) {
+                    val art = pendingArtwork
+                    if (art != null && art.isNotEmpty()) {
+                        try {
+                            val resp = sendDmap(art, pendingArtworkType)
+                            ProtocolLog.log(
+                                "[$TAG] artwork resend (${art.size}B) -> ${resp.status}")
+                        } catch (e: Exception) {
+                            ProtocolLog.log("[$TAG] artwork resend failed: ${e.message}")
+                        }
+                    }
+                }
 
                 if (redundantPacketsEnabled) {
                     if (nowMs - lastRedundancyCheckMs >= 500L) {

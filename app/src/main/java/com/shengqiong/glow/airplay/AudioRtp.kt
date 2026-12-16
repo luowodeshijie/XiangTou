@@ -14,8 +14,6 @@ object AudioRtp {
         return ((sec + 0x83AA7E80UL) shl 32) or ((frac shl 32) / 1_000_000UL)
     }
 
-    fun ntp2ts(ntp: ULong, rate: Int): ULong = ((ntp shr 16) * rate.toULong()) shr 16
-
     fun ts2ntp(ts: ULong, rate: Int): ULong {
         val sec = ts / rate.toULong()
         val frac = ts % rate.toULong()

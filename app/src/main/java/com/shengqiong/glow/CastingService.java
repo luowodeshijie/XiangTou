@@ -55,6 +55,10 @@ public class CastingService extends Service {
             "notification_volume_all_enabled";
     public static final String PREF_LOCKSCREEN_VOLUME =
             "lockscreen_volume_enabled";
+    public static final String PREF_VOLUME_KEY_CONTROL =
+            "volume_key_control_enabled";
+    public static final String PREF_VOLUME_HUD =
+            "volume_hud_enabled";
     public static final String PREF_ALAC_COMPRESSION =
             "alac_compression_enabled";
 
@@ -127,7 +131,6 @@ public class CastingService extends Service {
     private String notificationName;
     private WifiManager.WifiLock lowLatencyWifiLock;
     private PowerManager.WakeLock cpuWakeLock;
-
 
     @Override
     public void onCreate() {
@@ -246,9 +249,11 @@ public class CastingService extends Service {
         boolean shizuku = intent.getBooleanExtra(EXTRA_SHIZUKU, false);
         boolean dlna = intent.getBooleanExtra(EXTRA_DLNA, false);
         int sourceMode = intent.getIntExtra(EXTRA_SOURCE_MODE, -1);
-        SourceSpec source = sourceMode >= 0
+        SourceSpec source = dlna
+                ? SourceSpec.dlna()
+                : sourceMode >= 0
                 ? SourceSpec.of(sourceMode)
-                : SourceSpec.legacy(internal, root, shizuku, dlna);
+                : SourceSpec.legacy(internal, root, shizuku, false);
         cleanedUp = false;
         if (root) {
             RootTaskGuardService.start(this);

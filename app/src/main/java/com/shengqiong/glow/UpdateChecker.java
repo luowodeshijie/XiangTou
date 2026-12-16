@@ -289,21 +289,21 @@ public final class UpdateChecker {
 
     private static String installedVersionName(Context context) {
         if (context == null) {
-            return "1.9.1";
+            return "1.9.2";
         }
         try {
             PackageInfo info = context.getPackageManager()
                     .getPackageInfo(context.getPackageName(), 0);
             String name = info.versionName;
-            return name == null || name.trim().isEmpty() ? "1.9.1" : name;
+            return name == null || name.trim().isEmpty() ? "1.9.2" : name;
         } catch (Throwable ignored) {
-            return "1.9.1";
+            return "1.9.2";
         }
     }
 
     private static Installed installed(Context context) {
-        int code = 190;
-        String name = "1.9.1";
+        int code = 192;
+        String name = "1.9.2";
         try {
             PackageInfo info = context.getPackageManager()
                     .getPackageInfo(context.getPackageName(), 0);

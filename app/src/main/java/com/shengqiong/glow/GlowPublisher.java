@@ -353,7 +353,7 @@ final class GlowPublisher {
                 + (hasArt ? art.getWidth() + "x" + art.getHeight()
                 + "#" + sampleHash(art) : "no-art");
         long now = System.currentTimeMillis();
-        boolean sameTrack = signature.equals(lastSignature);
+        boolean sameTrack = signature.equals(lastSignature) && now - lastSentMs < 8000;
         if (sameTrack) {
             if (Math.abs(positionMs - lastPositionMs) >= 500L) {
                 lastPositionMs = positionMs;
@@ -444,7 +444,7 @@ final class GlowPublisher {
 
     private static byte[] compress(Bitmap src) {
         try {
-            int max = 512;
+            int max = 1024;
             int w = src.getWidth();
             int h = src.getHeight();
             float scale = Math.min(1f, (float) max / Math.max(w, h));
@@ -455,7 +455,11 @@ final class GlowPublisher {
                         Math.max(1, Math.round(h * scale)), true);
             }
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            out.compress(Bitmap.CompressFormat.JPEG, 86, bos);
+            boolean ok = out.compress(Bitmap.CompressFormat.PNG, 100, bos);
+            if (!ok || bos.size() == 0) {
+                bos.reset();
+                out.compress(Bitmap.CompressFormat.JPEG, 100, bos);
+            }
             if (out != src) {
                 out.recycle();
             }

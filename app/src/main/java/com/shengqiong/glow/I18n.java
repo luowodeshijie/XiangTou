@@ -152,8 +152,16 @@ public final class I18n {
         add("声音光晕 · 等待歌曲信息", "Sound Glow · Waiting for track info");
         add("在通知中心控制音量", "Notification Center volume");
         add("在通知中心分别调节每台设备音量", "Per-device volume");
+        add("投送时使用音量键调节音量", "Volume keys while casting");
+        add("音量", "Volume");
+        add("显示音量浮窗", "Show volume overlay");
         add("ALAC 极致压缩", "ALAC compression");
         add("左右声道分离", "Left/right channel split");
+        add("保持立体声对投送", "Keep stereo pair casting");
+        add("已保持立体声对投送：两台作为同一组立体声对同步播放",
+                "Stereo pair casting kept: both play in sync as one stereo pair");
+        add("已关闭立体声对投送：两台各自独立会话",
+                "Stereo pair casting off: both play as independent sessions");
         add("全景声 · 前左 / 前右 / 后左 / 后右（4 台）", "Spatial · Front L / Front R / Rear L / Rear R (4)");
         add("音量控制", "Volume control");
         add("全部", "All");
@@ -194,9 +202,6 @@ public final class I18n {
         add("全景声", "Spatial");
         add("自定义声道", "Custom channels");
         add("独立投送", "Independent casting");
-        add("AirPlay 1 兼容", "AirPlay 1 compatibility");
-        add("连接协议", "Connection protocol");
-        add("AirPlay 1（RAOP）", "AirPlay 1 (RAOP)");
         add("左", "Left");
         add("右", "Right");
         add("左声道", "Left channel");
@@ -455,6 +460,12 @@ public final class I18n {
         add("· 按比例：保留每台与总音量的比例，总音量变化时按比例缩放。", "· Proportional: keep each device's ratio to the group volume.");
         add("· 单独调整：总音量不再联动，每台设备独立调节。", "· Independent: group volume no longer links devices; adjust each one separately.");
         add("切换模式会以当前各台音量为基准重新建立关系。", "Switching modes rebuilds the relationship from current device volumes.");
+        add("已开启：音量键由响投接管",
+                "Enabled: volume keys are handled by XiangTou");
+        add("后台接管音量键需要在无障碍中启用「响投」",
+                "Enable XiangTou in accessibility to take over volume keys in the background");
+        add("已关闭：音量键恢复调节本机音量",
+                "Disabled: volume keys control this device again");
         add("已开启 ALAC 极致压缩（无损，最大压缩率）",
                 "ALAC maximum compression enabled (lossless)");
         add("已关闭 ALAC 压缩，改用未压缩 PCM",

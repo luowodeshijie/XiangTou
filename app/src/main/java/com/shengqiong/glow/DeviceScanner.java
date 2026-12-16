@@ -24,7 +24,6 @@ public final class DeviceScanner {
 
         public final boolean groupMember;
         public final boolean requiresPassword;
-        public final boolean airPlay1Only;
 
         public Device(String name, String host, int port, String model,
                       String codecs, String encryption, String txtSummary) {
@@ -34,13 +33,6 @@ public final class DeviceScanner {
         public Device(String name, String host, int port, String model,
                       String codecs, String encryption, String txtSummary,
                       boolean groupMember, boolean requiresPassword) {
-            this(name, host, port, model, codecs, encryption, txtSummary,
-                    groupMember, requiresPassword, false);
-        }
-
-        public Device(String name, String host, int port, String model,
-                      String codecs, String encryption, String txtSummary,
-                      boolean groupMember, boolean requiresPassword, boolean airPlay1Only) {
             this.name = name;
             this.host = host;
             this.port = port;
@@ -50,7 +42,6 @@ public final class DeviceScanner {
             this.txtSummary = txtSummary;
             this.groupMember = groupMember;
             this.requiresPassword = requiresPassword;
-            this.airPlay1Only = airPlay1Only;
         }
 
         public String passwordIdentity() {
@@ -346,10 +337,8 @@ public final class DeviceScanner {
             name = "AirPlay 设备";
         }
 
-        String features = attr(attrs, "features", "");
         String modelRaw = am == null || am.trim().isEmpty() ? attr(attrs, "md", "") : am.trim();
         String model = mapModel(modelRaw);
-        boolean airPlay1Only = isAirPlay1Only(features, modelRaw, model);
         boolean groupMember = "0".equals(gcgl);
         String summary = "cn=" + cn + " · et=" + et + " · vs=" + vs
                 + " · am=" + (modelRaw.isEmpty() ? "-" : modelRaw)
@@ -357,29 +346,7 @@ public final class DeviceScanner {
                 + " · pk=" + pk + "B";
         Diag.log("mdns", "解析完成 " + name + " " + host + ":" + port + " " + summary);
         callback.onDevice(new Device(name, host, port, model, cn, et, summary,
-                groupMember, requiresPassword, airPlay1Only));
-    }
-
-    private static boolean isAirPlay1Only(String features, String modelRaw, String model) {
-        String m = (modelRaw == null ? "" : modelRaw).toLowerCase(Locale.ROOT);
-        if (m.contains("shairport")) {
-            return true;
-        }
-        if (features == null || features.trim().isEmpty()) {
-            return false;
-        }
-        String[] parts = features.trim().split(",");
-        long high = 0L;
-        try {
-            if (parts.length > 1) {
-                high = Long.parseLong(parts[1].replace("0x", "").replace("0X", ""), 16);
-            } else {
-                high = Long.parseLong(parts[0].replace("0x", "").replace("0X", ""), 16) >>> 32;
-            }
-        } catch (Exception e) {
-            return false;
-        }
-        return (high & (1L << 6)) == 0L;
+                groupMember, requiresPassword));
     }
 
     private static String mapModel(String am) {

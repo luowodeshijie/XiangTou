@@ -130,6 +130,58 @@
                 android:visibility="gone"
                 />
 
+            <com.shengqiong.glow.glass.RowDivider
+                android:id="@+id/div_sound_4"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:background="@color/divider" />
+
+            <com.shengqiong.glow.glass.GlassSwitch
+                android:id="@+id/chk_volume_keys"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_row_ripple"
+                android:ellipsize="end"
+                android:fontFamily="@font/noto_sans_sc_bold"
+                android:gravity="start|center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="62dp"
+                android:singleLine="true"
+                android:text="投送时使用音量键调节音量"
+                android:textColor="@color/text"
+                android:textSize="14sp"
+                />
+
+            <com.shengqiong.glow.glass.RowDivider
+                android:id="@+id/div_sound_5"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:background="@color/divider" />
+
+            <com.shengqiong.glow.glass.GlassSwitch
+                android:id="@+id/chk_volume_hud"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_row_ripple"
+                android:ellipsize="end"
+                android:fontFamily="@font/noto_sans_sc_bold"
+                android:gravity="start|center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="62dp"
+                android:singleLine="true"
+                android:text="显示音量浮窗"
+                android:textColor="@color/text"
+                android:textSize="14sp" />
+
+            <com.shengqiong.glow.glass.RowDivider
+                android:id="@+id/div_volume_hud"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:background="@color/divider" />
+
             <com.shengqiong.glow.glass.GlassSwitch
                 android:id="@+id/chk_alac_compression"
                 android:layout_width="match_parent"
@@ -168,6 +220,23 @@
                 android:paddingEnd="62dp"
                 android:singleLine="true"
                 android:text="左右声道分离"
+                android:textColor="@color/text"
+                android:textSize="14sp"
+                android:visibility="gone"
+                />
+
+            <com.shengqiong.glow.glass.GlassSwitch
+                android:id="@+id/chk_stereo_pair_keep"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_row_ripple"
+                android:ellipsize="end"
+                android:fontFamily="@font/noto_sans_sc_bold"
+                android:gravity="start|center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="62dp"
+                android:singleLine="true"
+                android:text="保持立体声对投送"
                 android:textColor="@color/text"
                 android:textSize="14sp"
                 android:visibility="gone"

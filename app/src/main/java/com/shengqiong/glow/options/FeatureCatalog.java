@@ -93,6 +93,12 @@ public final class FeatureCatalog {
                 "记住总音量、每台设备音量与左右声道音量。",
                 "Remember group volume, per-device volume, and channel volume.",
                 true, false));
+        options.add(FeatureOption.bool("audio.volume_key_control",
+                "volume_key_control_enabled", FeatureOption.CATEGORY_AUDIO, true,
+                "音量键控制", "Volume key control",
+                "投送时完全接管音量键，直接调节应用内主音量，并显示音量浮窗。",
+                "Take over volume keys while casting to drive the app master volume, with an on-screen volume overlay.",
+                true, false));
         options.add(FeatureOption.bool("audio.redundant_packets", "redundant_packets",
                 FeatureOption.CATEGORY_AUDIO, false,
                 "冗余发包", "Redundant packets",
@@ -186,15 +192,6 @@ public final class FeatureCatalog {
     public static FeatureOption find(String id) {
         for (FeatureOption option : OPTIONS) {
             if (option.id().equals(id)) {
-                return option;
-            }
-        }
-        return null;
-    }
-
-    public static FeatureOption byKey(String key) {
-        for (FeatureOption option : OPTIONS) {
-            if (option.prefKey().equals(key)) {
                 return option;
             }
         }

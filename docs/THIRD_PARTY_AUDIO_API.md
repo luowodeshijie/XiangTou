@@ -35,7 +35,7 @@
 ```json
 {
   "app": "XiangTou",
-  "version": "1.9.0",
+  "version": "1.9.2",
   "api": 1,
   "audio": {
     "format": "pcm_s16le",

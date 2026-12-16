@@ -3,8 +3,6 @@ package com.shengqiong.glow;
 import android.content.Context;
 
 import com.shengqiong.glow.airplay.AirPlaySession;
-import com.shengqiong.glow.airplay.PcmRing;
-import com.shengqiong.glow.airplay.RaopSession;
 import com.shengqiong.glow.airplay.AirPlayPairing;
 
 import kotlin.Unit;
@@ -50,8 +48,6 @@ final class ReceiverSession {
     private final Context appContext;
 
     private volatile AirPlaySession audio;
-    private volatile RaopSession raop;
-    private volatile boolean raopMode;
     private volatile AirPlayPairing.Established established;
     private volatile boolean stopped;
     private volatile boolean prepared;
@@ -61,7 +57,6 @@ final class ReceiverSession {
     private volatile int initialVolumePercent = -1;
     private volatile int desiredVolumePercent = 100;
     private volatile long lastLocalVolumeAt;
-    private volatile long lastRaopProgressAt;
     private volatile boolean muted;
     private volatile String metaTitle;
     private volatile String metaArtist;
@@ -97,14 +92,6 @@ final class ReceiverSession {
         this.listener = listener;
         this.appContext = appContext;
         this.effectiveRequiresPassword = device.requiresPassword;
-    }
-
-    boolean isStreaming() {
-        return audio != null && !stopped && !ended;
-    }
-
-    boolean isRaop() {
-        return raopMode;
     }
 
     boolean isPrepared() {
@@ -231,15 +218,7 @@ final class ReceiverSession {
         }
     }
 
-    void setRaopMode(boolean value) {
-        raopMode = value;
-    }
-
     void prepare() {
-        if (raopMode) {
-            prepareRaop();
-            return;
-        }
         try {
             String identity = device.passwordIdentity();
             long blockedUntil = AirPlayPairingStore.blockedUntil(
@@ -278,16 +257,6 @@ final class ReceiverSession {
                     + (probed == null ? "失败，沿用 mDNS pw=" + device.requiresPassword
                     : probed ? "需要密码" : "不需要密码")
                     + (justEnabled ? "，从无密码变为有密码，要求重新输入" : ""));
-            if (!raopMode) {
-                boolean raopPref = appContext.getSharedPreferences("shengqiong",
-                        Context.MODE_PRIVATE).getBoolean("raop_compat_enabled", false);
-                if (raopPref && probed == null) {
-                    Diag.log("raop", device.name + " 无 AP2 /info 响应，改用 AirPlay 1（RAOP）通道");
-                    raopMode = true;
-                    prepareRaop();
-                    return;
-                }
-            }
             Diag.log("ap2", "开始 HAP 配对 " + device.name
                     + " (" + device.host + ":" + device.port + ")"
                     + (effectiveRequiresPassword && !password.isEmpty()
@@ -368,94 +337,6 @@ final class ReceiverSession {
             }
             listener.onError(this, msg);
             closeQuietly();
-        }
-    }
-
-    private void prepareRaop() {
-        int[] ports = raopPortCandidates();
-        String lastError = "";
-        for (int port : ports) {
-            RaopSession candidate = new RaopSession(device.host, port, device.name, false,
-                    88200, false, new RaopSession.Listener() {
-                        @Override
-                        public void onLog(String line) {
-                            Diag.log("raop", device.name + " " + line);
-                        }
-
-                        @Override
-                        public void onStatus(String main, String sub) {
-                            Diag.log("raop", device.name + " " + main + " · " + sub);
-                        }
-
-                        @Override
-                        public void onEnded(String reason) {
-                            Diag.log("raop", device.name + " 会话结束: " + reason);
-                        }
-                    });
-            try {
-                candidate.start();
-                raop = candidate;
-                prepared = true;
-                if (initialVolumePercent >= 0 && !muted) {
-                    candidate.setVolumePercent(initialVolumePercent);
-                }
-                if (metaSet) {
-                    candidate.setMetadata(metaTitle, metaArtist, metaAlbum, metaArtwork,
-                            metaDurationMs, metaPositionMs);
-                }
-                Diag.log("raop", "AirPlay 1 已连接 " + device.name
-                        + " (" + device.host + ":" + port + ")");
-                listener.onStreaming(this);
-                return;
-            } catch (Throwable e) {
-                lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                Diag.log("raop", device.name + " AirPlay 1 端口 " + port + " 失败: " + lastError);
-                try {
-                    candidate.stop();
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        ended = true;
-        Diag.log("raop", device.name + " AirPlay 1 连接失败: " + lastError);
-        listener.onError(this, "AirPlay 1 连接失败：" + lastError);
-    }
-
-    private int[] raopPortCandidates() {
-        java.util.LinkedHashSet<Integer> set = new java.util.LinkedHashSet<>();
-        if (device.port > 0) {
-            set.add(device.port);
-        }
-        set.add(5000);
-        set.add(7000);
-        int[] out = new int[set.size()];
-        int i = 0;
-        for (Integer value : set) {
-            out[i++] = value;
-        }
-        return out;
-    }
-
-    private void raopStream() {
-        RaopSession session = raop;
-        if (session == null) {
-            return;
-        }
-        PcmRing sink = session.ring();
-        short[] buf = new short[352 * 2];
-        Diag.log("raop", "开始向 " + device.name + " 推送音频");
-        try {
-            while (!stopped && !ended) {
-                if (ring.bufferedFrames() < 352) {
-                    Thread.sleep(4L);
-                    continue;
-                }
-                ring.read(buf, 352);
-                sink.write(buf, buf.length);
-            }
-        } catch (InterruptedException ignored) {
-        } catch (Throwable e) {
-            Diag.log("raop", device.name + " 音频失败: " + e.getMessage());
         }
     }
 
@@ -577,10 +458,6 @@ final class ReceiverSession {
         metaDurationMs = Math.max(0L, durationMs);
         metaPositionMs = Math.max(0L, positionMs);
         metaSet = true;
-        RaopSession r = raop;
-        if (r != null) {
-            r.setMetadata(title, artist, album, artworkJpeg, metaDurationMs, metaPositionMs);
-        }
         AirPlaySession s = audio;
         if (s != null) {
             s.setMetadata(title, artist, album, artworkJpeg, metaDurationMs, metaPositionMs);
@@ -590,14 +467,6 @@ final class ReceiverSession {
     void setProgress(long positionMs, long durationMs, boolean playing) {
         metaDurationMs = Math.max(0L, durationMs);
         metaPositionMs = Math.max(0L, positionMs);
-        RaopSession r = raop;
-        if (r != null) {
-            long now = System.currentTimeMillis();
-            if (now - lastRaopProgressAt >= 5000L) {
-                lastRaopProgressAt = now;
-                r.setProgress(metaPositionMs, metaDurationMs);
-            }
-        }
         AirPlaySession s = audio;
         if (s != null) {
             s.setProgress(metaPositionMs, metaDurationMs, playing);
@@ -609,11 +478,6 @@ final class ReceiverSession {
             return;
         }
         this.epochNtp = epochNtp;
-        if (raopMode) {
-            thread = new Thread(this::raopStream, "raop-" + device.name);
-            thread.start();
-            return;
-        }
         thread = new Thread(this::stream, "ap2-" + device.name);
         thread.start();
     }
@@ -733,15 +597,6 @@ final class ReceiverSession {
     }
 
     private void applyVolume(int percent) {
-        RaopSession r = raop;
-        if (r != null) {
-            try {
-                r.setVolumePercent(percent);
-            } catch (Exception e) {
-                Diag.log("raop", "设置音量失败: " + e.getMessage());
-            }
-            return;
-        }
         AirPlaySession s = audio;
         if (s == null) {
             return;
@@ -755,11 +610,6 @@ final class ReceiverSession {
     }
 
     void pause() {
-        RaopSession r = raop;
-        if (r != null) {
-            r.setPaused(true);
-            return;
-        }
         AirPlaySession s = audio;
         if (s != null) {
             s.requestPause();
@@ -767,11 +617,6 @@ final class ReceiverSession {
     }
 
     void resume() {
-        RaopSession r = raop;
-        if (r != null) {
-            r.setPaused(false);
-            return;
-        }
         AirPlaySession s = audio;
         if (s != null) {
             s.requestResume();
@@ -780,14 +625,6 @@ final class ReceiverSession {
 
     void stop() {
         stopped = true;
-        RaopSession r = raop;
-        raop = null;
-        if (r != null) {
-            try {
-                r.stop();
-            } catch (Exception ignored) {
-            }
-        }
         AirPlaySession s = audio;
         if (s != null) {
             try {

@@ -51,7 +51,7 @@ public final class DlnaRenderer {
     private static final String PREF_UUID = "dlna_uuid";
     private static final String FRIENDLY_NAME = "响投 (HomePod)";
     private static final int MAX_AGE_SECONDS = 1800;
-    private static final String SERVER_HEADER = "Android/10 UPnP/1.1 XiangTou/1.9.1";
+    private static final String SERVER_HEADER = "Android/10 UPnP/1.1 XiangTou/1.9.2";
 
     private final Context context;
     private final PcmSink bus;
@@ -200,10 +200,6 @@ public final class DlnaRenderer {
         trackAlbum = "";
         trackArtwork = "";
         Diag.log("dlna", "DLNA 接收端已停止");
-    }
-
-    boolean isStarted() {
-        return started;
     }
 
     private String loadUuid() {
@@ -385,7 +381,7 @@ public final class DlnaRenderer {
                 .append("<manufacturerURL>https://github.com/luowodeshijie/XiangTou</manufacturerURL>")
                 .append("<modelDescription>HomePod DLNA audio renderer</modelDescription>")
                 .append("<modelName>XiangTou DLNA</modelName>")
-                .append("<modelNumber>1.9.1</modelNumber>")
+                .append("<modelNumber>1.9.2</modelNumber>")
                 .append("<modelURL>https://github.com/luowodeshijie/XiangTou</modelURL>")
                 .append("<serialNumber>").append(uuid.replace("uuid:", "")).append("</serialNumber>")
                 .append("<UDN>").append(uuid).append("</UDN>")
@@ -663,7 +659,7 @@ public final class DlnaRenderer {
             trackAlbum = track.album;
             trackArtwork = track.artwork;
             Map<String, String> headers = new LinkedHashMap<>();
-            headers.put("User-Agent", "Android/10 XiangTou/1.9.1");
+            headers.put("User-Agent", "Android/10 XiangTou/1.9.2");
             headers.put("Accept", "*/*");
             if (!track.artwork.isEmpty()) {
                 headers.put("Icy-MetaData", "0");

@@ -68,14 +68,6 @@ public final class CastCoordinator {
         }
     }
 
-    private static volatile String protocolLabel = "";
-    private static volatile String lastStateTitle = "";
-    private static volatile String lastStateSub = "";
-
-    public static String protocolLabel() {
-        return protocolLabel;
-    }
-
     private static final CastCoordinator INSTANCE = new CastCoordinator();
 
     public static CastCoordinator get() {
@@ -788,6 +780,9 @@ public final class CastCoordinator {
         final boolean custom = layout == ChannelLayout.CUSTOM;
         final boolean independentMulti = (layout == ChannelLayout.MULTI
                 || layout == ChannelLayout.CUSTOM) && devices.size() > 1;
+        final boolean stereoKeepPair = appContext == null
+                || appContext.getSharedPreferences("shengqiong", Context.MODE_PRIVATE)
+                .getBoolean("stereo_pair_keep", true);
         final List<DeviceScanner.Device> targets = new ArrayList<>(devices);
         applyVolumeMemory(targets);
         for (DeviceScanner.Device device : targets) {
@@ -862,7 +857,7 @@ public final class CastCoordinator {
                 List<AudioBuffer> rs = new ArrayList<>();
                 for (int i = 0; i < targets.size(); i++) {
                     int mode = AudioPipeline.MODE_STEREO;
-                    if (stereo) {
+                    if (stereo && !stereoKeepPair) {
                         boolean left = (i == 0) != swapStereo;
                         mode = left ? AudioPipeline.MODE_LEFT : AudioPipeline.MODE_RIGHT;
                     } else if (panorama) {
@@ -1103,12 +1098,6 @@ public final class CastCoordinator {
                                     }
                                 }
                             }, appContext);
-                    boolean raopCompat = appContext.getSharedPreferences("shengqiong",
-                            Context.MODE_PRIVATE).getBoolean("raop_compat_enabled", false);
-                    if (raopCompat && device.airPlay1Only) {
-                        session.setRaopMode(true);
-                        Diag.log("cast", device.name + " 走 AirPlay 1（RAOP）兼容通道");
-                    }
                     session.setAlacCompressionEnabled(alacCompressionEnabled);
                     session.setPassword(AirPlayPasswordStore.get(appContext, device.host, device.passwordIdentity()));
                     session.setNativeModeEnabled(nativeMode);
@@ -1135,16 +1124,32 @@ public final class CastCoordinator {
                     } else if (targets.size() > 1) {
                         session.setMultiSelectAirPlay(true);
                         session.setGroupContainsGroupLeader(false);
-                        session.setGroupUuid(groupUuid);
-                        session.setSsrc(groupSsrc);
-
-                        boolean dmap = !device.groupMember;
-                        if (!dmap) {
-                            session.setDmapMetadataEnabled(false);
-                            session.setDmapArtworkEnabled(true);
+                        if (stereo && !stereoKeepPair) {
+                            long ownSsrc = System.nanoTime() & 0xFFFFFFFFL;
+                            if (ownSsrc == 0L) ownSsrc = 1L;
+                            session.setGroupUuid(UUID.randomUUID().toString()
+                                    .toUpperCase(Locale.ROOT));
+                            session.setSsrc(ownSsrc);
+                            Diag.log("cast", "立体声对独立会话 " + device.name
+                                    + " ssrc=" + ownSsrc);
+                        } else if (stereo) {
+                            session.setGroupUuid(groupUuid);
+                            session.setSsrc(groupSsrc);
+                            Diag.log("cast", "立体声对同组同流 " + device.name
+                                    + " ssrc=" + groupSsrc + " groupUUID=" + groupUuid);
+                        } else {
+                            session.setGroupUuid(groupUuid);
+                            long streamSsrc =
+                                    (groupSsrc ^ (0x9E3779B97F4A7C15L * (i + 1))) & 0xFFFFFFFFL;
+                            if (streamSsrc == 0L) streamSsrc = 1L;
+                            session.setSsrc(streamSsrc);
+                            Diag.log("cast", "分组会话独立流 " + device.name
+                                    + " ssrc=" + streamSsrc + " groupUUID=" + groupUuid);
                         }
-                        Diag.log("cast", "DMAP " + (dmap ? "enabled" : "artwork-only")
-                                + " for " + device.name
+
+                        session.setDmapMetadataEnabled(true);
+                        session.setDmapArtworkEnabled(true);
+                        Diag.log("cast", "DMAP enabled for " + device.name
                                 + " (groupMember=" + device.groupMember
                                 + ", index=" + i + ")");
                     } else {
@@ -1156,19 +1161,6 @@ public final class CastCoordinator {
                     list.add(session);
                 }
                 sessions = list;
-                boolean anyRaop = false;
-                boolean anyAp2 = false;
-                for (ReceiverSession s : list) {
-                    if (s.isRaop()) {
-                        anyRaop = true;
-                    } else {
-                        anyAp2 = true;
-                    }
-                }
-                protocolLabel = anyRaop && anyAp2 ? "AirPlay 2 + AirPlay 1（RAOP）"
-                        : anyRaop ? "AirPlay 1（RAOP）" : "AirPlay 2";
-                Diag.log("cast", "连接协议 " + protocolLabel);
-                notifyProtocol();
 
                 List<Thread> preps = new ArrayList<>();
                 for (ReceiverSession s : list) {
@@ -1223,7 +1215,7 @@ public final class CastCoordinator {
                     }
                 }
 
-                if (independentMulti) {
+                if (independentMulti || (stereo && !stereoKeepPair)) {
                     for (ReceiverSession s : ready) {
                         List<String> peers = new ArrayList<>();
                         peers.add(s.device.host);
@@ -1494,11 +1486,6 @@ public final class CastCoordinator {
         }
         generation.incrementAndGet();
         active = false;
-        if (!"重新连接".equals(reason)) {
-            protocolLabel = "";
-            lastMetaSignature = "";
-            lastMetaHadArtwork = false;
-        }
         readyForPlayback = false;
         groupStartAtElapsed = 0L;
         streamingHosts.clear();
@@ -1551,6 +1538,8 @@ public final class CastCoordinator {
         rings = Collections.emptyList();
         syncCoordinator.reset();
         if (!DlnaBridge.hasSource() && !"重新连接".equals(reason)) {
+            lastMetaSignature = "";
+            lastMetaArtworkSig = 0;
             metaReady = false;
             lastMetaTitle = null;
             lastMetaArtist = null;
@@ -1698,7 +1687,14 @@ public final class CastCoordinator {
     }
 
     private String lastMetaSignature = "";
-    private boolean lastMetaHadArtwork;
+    private int lastMetaArtworkSig;
+
+    private static int artworkSignature(byte[] artwork) {
+        if (artwork == null || artwork.length == 0) {
+            return 0;
+        }
+        return artwork.length * 31 + java.util.Arrays.hashCode(artwork);
+    }
 
     private void pushMetadata(String title, String artist, String album, byte[] artworkJpeg,
                               long durationMs, long positionMs) {
@@ -1712,13 +1708,14 @@ public final class CastCoordinator {
             positionMs = metaPositionMs();
         }
         String signature = String.valueOf(title) + '\u0001' + artist + '\u0001' + album;
-        boolean artworkArrived = artworkJpeg != null && !lastMetaHadArtwork;
+        int artSig = artworkSignature(artworkJpeg);
+        boolean artworkChanged = artSig != 0 && artSig != lastMetaArtworkSig;
         if (!force && signature.equals(lastMetaSignature)
-                && !(glowEnabled && artworkArrived)) {
+                && !(glowEnabled && artworkChanged)) {
             return;
         }
         lastMetaSignature = signature;
-        lastMetaHadArtwork = artworkJpeg != null;
+        lastMetaArtworkSig = artSig;
         Diag.log("nowplaying", "元数据更新 " + (title == null ? "?" : title));
         for (ReceiverSession s : sessions) {
             s.setMetadata(title, artist, album, artworkJpeg, durationMs, positionMs);
@@ -2170,16 +2167,7 @@ public final class CastCoordinator {
         return focusedHost;
     }
 
-    private void notifyProtocol() {
-        Callback cb = callback;
-        if (cb != null) {
-            cb.onSessionState(active, lastStateTitle, lastStateSub);
-        }
-    }
-
     private void notifyState(boolean active, String title, String sub) {
-        lastStateTitle = title == null ? "" : title;
-        lastStateSub = sub == null ? "" : sub;
         Callback cb = callback;
         if (cb != null) {
             cb.onSessionState(active, title, sub);

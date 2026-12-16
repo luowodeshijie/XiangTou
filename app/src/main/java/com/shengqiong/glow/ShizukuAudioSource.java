@@ -37,6 +37,7 @@ final class ShizukuAudioSource {
     private InputStream input;
     private Thread reader;
     private ErrorCollector errorCollector;
+    private final CaptureGain captureGain = new CaptureGain();
 
     ShizukuAudioSource(Context context, AudioPipeline bus) {
         this.context = context.getApplicationContext();
@@ -227,6 +228,7 @@ final class ShizukuAudioSource {
                     hasPendingSample = true;
                 }
                 if (count > 0) {
+                    captureGain.apply(pcm, count);
                     bus.write(pcm, count);
                 }
             }

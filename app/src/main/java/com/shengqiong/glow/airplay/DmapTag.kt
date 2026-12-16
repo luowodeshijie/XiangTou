@@ -40,47 +40,6 @@ object DmapTag {
         )
     }
 
-    fun metadataBodyWithArtwork(title: String, artist: String, album: String,
-                               durationMs: Long, positionMs: Long,
-                               artwork: ByteArray?): ByteArray {
-        val inner = ByteArrayOutputStream()
-        field(inner, "minm", title)
-        field(inner, "asar", artist)
-        field(inner, "asal", album)
-        intField(inner, "astm", durationMs)
-        intField(inner, "cant", positionMs)
-        if (artwork != null && artwork.isNotEmpty()) {
-            blobField(inner, "covr", artwork)
-        }
-        val fields = inner.toByteArray()
-        if (fields.isEmpty()) return fields
-        val out = ByteArrayOutputStream()
-        out.write("mlit".toByteArray(Charsets.US_ASCII))
-        out.write(
-            byteArrayOf(
-                (fields.size ushr 24).toByte(),
-                (fields.size ushr 16).toByte(),
-                (fields.size ushr 8).toByte(),
-                fields.size.toByte(),
-            ),
-        )
-        out.write(fields)
-        return out.toByteArray()
-    }
-
-    private fun blobField(out: ByteArrayOutputStream, tag: String, value: ByteArray) {
-        out.write(tag.toByteArray(Charsets.US_ASCII))
-        out.write(
-            byteArrayOf(
-                (value.size ushr 24).toByte(),
-                (value.size ushr 16).toByte(),
-                (value.size ushr 8).toByte(),
-                value.size.toByte(),
-            ),
-        )
-        out.write(value)
-    }
-
     fun metadataBody(title: String, artist: String, album: String,
                      durationMs: Long = 0L, positionMs: Long = 0L): ByteArray {
         val inner = ByteArrayOutputStream()
@@ -104,10 +63,4 @@ object DmapTag {
         out.write(fields)
         return out.toByteArray()
     }
-
-    const val PLACEHOLDER_TITLE = "响投"
-    const val PLACEHOLDER_ARTIST = "响投"
-
-    fun placeholderBody(): ByteArray =
-        metadataBody(PLACEHOLDER_TITLE, PLACEHOLDER_ARTIST, "")
 }

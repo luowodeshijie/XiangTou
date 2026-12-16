@@ -40,6 +40,7 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.service.quicksettings.TileService;
 import android.text.InputType;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -79,7 +80,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private static final String PREF_STEREO_RECOMMEND_ANSWERED = "stereo_recommend_answered";
     private static final String PREF_STEREO_AUTO_KEEP = "stereo_auto_keep";
     private static final String PREF_INDEPENDENT_CAST = "independent_cast_enabled";
-    private static final String PREF_RAOP_COMPAT = "raop_compat_enabled";
+    private static final String PREF_STEREO_KEEP_PAIR = "stereo_pair_keep";
     private static final String PREF_HOME_STEREO_PAIR_KNOWN = "home_stereo_pair_known";
     private static final String PREF_HOME_PAIR_SPLIT = "home_pair_split";
     private static final String PREF_FIRST_RUN_GUIDE = "first_run_guide_shown_v1";
@@ -118,16 +119,15 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private TextView stereoPairInfo;
     private TextView stereoPairHint;
     private GlassSwitch chkIndependentCast;
-    private GlassSwitch chkRaopCompat;
-    private View protocolCard;
-    private TextView protocolValue;
     private boolean syncingIndependent;
     private TextView btnCast;
     private GlassCard castCard;
     private ImageView castIcon;
     private CompoundButton chkStereo;
+    private CompoundButton chkStereoPairKeep;
     private CompoundButton chkPanorama;
     private boolean syncingLayout;
+    private boolean syncingStereoKeep;
     private String homeStereoPairAnsweredKey;
     private CompoundButton chkGlow;
     private ScrollView homeScroll;
@@ -138,6 +138,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private ViewGroup contentLayer;
     private boolean tabGlassRefreshPosted;
     private LiquidSegmentedControl sourceControl;
+    private TextView sourceLabel;
     private GlassSwitch dlnaSwitch;
     private TextView dlnaHint;
     private TextView dlnaDisconnect;
@@ -189,6 +190,8 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     private boolean languageSetupShowing;
     private boolean autoConnectLast;
     private boolean openPlayerFromTile;
+    private int volumeKeyConsumedCode;
+    private long lastVolumeKeyAt;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -509,15 +512,10 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         }
         restoreSelectionFromLastCast();
         chkStereo = findViewById(R.id.chk_stereo);
+        chkStereoPairKeep = findViewById(R.id.chk_stereo_pair_keep);
         chkPanorama = findViewById(R.id.chk_panorama);
         chkGlow = findViewById(R.id.chk_glow);
         chkIndependentCast = findViewById(R.id.chk_independent_cast);
-        chkRaopCompat = findViewById(R.id.chk_raop_compat);
-        chkRaopCompat.setChecked(prefs.getBoolean(PREF_RAOP_COMPAT, false));
-        chkRaopCompat.setOnCheckedChangeListener((buttonView, isChecked) -> prefs.edit()
-                .putBoolean(PREF_RAOP_COMPAT, isChecked).apply());
-        protocolCard = findViewById(R.id.protocol_card);
-        protocolValue = findViewById(R.id.protocol_value);
         contentLayer = findViewById(R.id.content_layer);
         homeScroll = findViewById(R.id.home_scroll);
 
@@ -550,6 +548,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         statusDot = findViewById(R.id.status_dot);
         statusSpin = findViewById(R.id.status_spin);
         sourceControl = findViewById(R.id.source_control);
+        sourceLabel = findViewById(R.id.source_label);
         sourceControl.setItems("内部音频", "麦克风", "Shizuku", "Root");
         dlnaSwitch = findViewById(R.id.switch_dlna);
         dlnaHint = findViewById(R.id.dlna_hint);
@@ -718,7 +717,7 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                         try {
                             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                         } catch (Exception e) {
-                            return "1.9.1";
+                            return "1.9.2";
                         }
                     }
 
@@ -807,6 +806,21 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             updateCastButton();
             if (audioPage != null) {
                 audioPage.refresh(channelPair());
+            }
+        });
+        syncingStereoKeep = true;
+        chkStereoPairKeep.setChecked(prefs.getBoolean(PREF_STEREO_KEEP_PAIR, true));
+        syncingStereoKeep = false;
+        chkStereoPairKeep.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (syncingStereoKeep) {
+                return;
+            }
+            prefs.edit().putBoolean(PREF_STEREO_KEEP_PAIR, isChecked).apply();
+            GlassToast.show(this, isChecked
+                    ? "已保持立体声对投送：两台作为同一组立体声对同步播放"
+                    : "已关闭立体声对投送：两台各自独立会话", false);
+            if (casting) {
+                applyCastingSelection();
             }
         });
         chkPanorama.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -1192,6 +1206,14 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         syncingLayout = true;
         chkStereo.setVisibility(!independent && n == 2 ? View.VISIBLE : View.GONE);
         chkStereo.setChecked(!independent && isStereoPairActive());
+        if (chkStereoPairKeep != null) {
+            chkStereoPairKeep.setVisibility(
+                    chkStereo.getVisibility() == View.VISIBLE && chkStereo.isChecked()
+                            ? View.VISIBLE : View.GONE);
+            syncingStereoKeep = true;
+            chkStereoPairKeep.setChecked(prefs.getBoolean(PREF_STEREO_KEEP_PAIR, true));
+            syncingStereoKeep = false;
+        }
         if (chkPanorama != null) {
             chkPanorama.setVisibility(!independent && n == 4 ? View.VISIBLE : View.GONE);
             chkPanorama.setChecked(!independent && layout == ChannelLayout.PANORAMA);
@@ -2533,8 +2555,13 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
             syncingDlna = false;
         }
         if (sourceControl != null) {
+            int sourceVisibility = dlnaMode ? View.GONE : View.VISIBLE;
+            sourceControl.setVisibility(sourceVisibility);
+            if (sourceLabel != null) {
+                sourceLabel.setVisibility(sourceVisibility);
+            }
             sourceControl.setEnabled(!dlnaMode);
-            sourceControl.setAlpha(dlnaMode ? 0.45f : 1f);
+            sourceControl.setAlpha(1f);
         }
         refreshDlnaHint();
         refreshAccessibilityToggle();
@@ -3061,6 +3088,45 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
     }
 
     @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+                && shouldControlCastVolumeWithKeys()) {
+            volumeKeyConsumedCode = keyCode;
+            long now = event.getEventTime();
+            if (event.getRepeatCount() == 0 || now - lastVolumeKeyAt >= 130L) {
+                int delta = keyCode == KeyEvent.KEYCODE_VOLUME_UP ? 5 : -5;
+                int next = Math.max(0, Math.min(100,
+                        CastCoordinator.get().volumePercent() + delta));
+                CastCoordinator.get().setVolume(next);
+                lastVolumeKeyAt = now;
+            }
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (volumeKeyConsumedCode == keyCode
+                && (keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            volumeKeyConsumedCode = 0;
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
+    }
+
+    private boolean shouldControlCastVolumeWithKeys() {
+        if (prefs == null
+                || !prefs.getBoolean(CastingService.PREF_VOLUME_KEY_CONTROL, true)) {
+            return false;
+        }
+        CastCoordinator c = CastCoordinator.get();
+        return c.isActive() && !c.isStarting();
+    }
+
+    @Override
     public void onBackPressed() {
         if (currentPage != PAGE_HOME) {
             showPage(PAGE_HOME);
@@ -3074,6 +3140,14 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
         super.onSaveInstanceState(outState);
         outState.putStringArrayList("selected_device_keys", new ArrayList<>(selected));
         outState.putInt("source_mode", sourceMode);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (VolumeKeyRouter.handle(this, event)) {
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
@@ -3187,7 +3261,6 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 }
             }
             casting = active;
-            updateProtocolCard();
             boolean connecting = title != null && title.contains("连接");
             setStatus(title, sub, connecting ? R.color.warn : (active ? R.color.ok : R.color.muted),
                     connecting);
@@ -3197,18 +3270,6 @@ public class MainActivity extends ThemedActivity implements CastCoordinator.Call
                 audioPage.refresh(channelPair());
             }
         });
-    }
-
-    private void updateProtocolCard() {
-        if (protocolCard == null || protocolValue == null) {
-            return;
-        }
-        String label = CastCoordinator.protocolLabel();
-        boolean show = casting && label != null && !label.isEmpty();
-        protocolCard.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (show) {
-            protocolValue.setText(label);
-        }
     }
 
     private DeviceScanner.Device passwordTargetFromStatus(String status) {

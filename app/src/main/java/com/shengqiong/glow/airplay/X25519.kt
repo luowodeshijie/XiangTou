@@ -15,11 +15,6 @@ object X25519 {
         return KeyPair(priv, publicFromPrivate(priv))
     }
 
-    fun keyPairFromPrivate(privateKey: ByteArray): KeyPair {
-        require(privateKey.size == 32) { "X25519 private key must be 32 bytes" }
-        return KeyPair(privateKey.copyOf(), publicFromPrivate(privateKey))
-    }
-
     fun publicFromPrivate(privateKey: ByteArray): ByteArray {
         require(privateKey.size == 32) { "X25519 private key must be 32 bytes" }
         return x25519(privateKey, basePoint())

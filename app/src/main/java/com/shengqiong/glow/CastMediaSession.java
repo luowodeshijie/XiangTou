@@ -171,6 +171,7 @@ final class CastMediaSession {
     }
 
     void release() {
+        VolumeHud.get().dismiss();
         try {
             session.setActive(false);
         } catch (Throwable ignored) {

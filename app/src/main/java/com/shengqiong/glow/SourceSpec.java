@@ -29,6 +29,10 @@ final class SourceSpec {
                 value == SourceMode.DIRECT);
     }
 
+    static SourceSpec dlna() {
+        return new SourceSpec(SourceMode.INTERNAL, false, false, false, true, false);
+    }
+
     static SourceSpec legacy(boolean internalAudio, boolean rootAudio,
                              boolean shizukuAudio, boolean dlnaAudio) {
         int mode = dlnaAudio ? SourceMode.INTERNAL
@@ -44,9 +48,5 @@ final class SourceSpec {
             return "DLNA";
         }
         return SourceMode.label(mode);
-    }
-
-    boolean capturesSystemAudio() {
-        return internalAudio || rootAudio || shizukuAudio;
     }
 }

@@ -255,62 +255,6 @@
                 android:textSize="14sp"
                 android:visibility="gone" />
 
-            <com.shengqiong.glow.glass.GlassSwitch
-                android:id="@+id/chk_raop_compat"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_liquid_tile"
-                android:drawableStart="@drawable/ic_airplay"
-                android:drawablePadding="10dp"
-                android:drawableTint="@color/text"
-                android:fontFamily="@font/noto_sans_sc_bold"
-                android:gravity="start|center_vertical"
-                android:minHeight="52dp"
-                android:paddingStart="16dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="64dp"
-                android:paddingBottom="8dp"
-                android:text="AirPlay 1 兼容"
-                android:textColor="@color/text"
-                android:textSize="14sp" />
-
-            <com.shengqiong.glow.glass.GlassCard
-                android:id="@+id/protocol_card"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="16dp"
-                    android:paddingTop="12dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="12dp">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/noto_sans_sc_bold"
-                        android:text="连接协议"
-                        android:textColor="@color/text"
-                        android:textSize="14sp" />
-
-                    <TextView
-                        android:id="@+id/protocol_value"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="AirPlay 2"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="14sp" />
-                </LinearLayout>
-            </com.shengqiong.glow.glass.GlassCard>
-
             <com.shengqiong.glow.glass.GlassCard
                 android:id="@+id/stereo_pair_card"
                 android:layout_width="match_parent"
@@ -406,6 +350,7 @@
                 android:textSize="12sp" />
 
             <TextView
+                android:id="@+id/source_label"
                 style="@style/SectionLabel"
                 android:text="播放源" />
 
